@@ -1,5 +1,35 @@
+diff --git a/firmware/hal/fm1_input.h b/firmware/hal/fm1_input.h
+index 60a5739..805cb71 100644
+--- a/firmware/hal/fm1_input.h
++++ b/firmware/hal/fm1_input.h
+@@ -280,7 +280,11 @@ static void fm1_input_scan(void)
+         fm1__led_lines(0);
+         fm1__sr_word(0xFFFFu ^ (1u << p) ^ (p < 2u ? 1u << (11u + p) : 0u));
+         fm1__wait(FM1_SETTLE_US);
+-        fm1_in.raw[p] = (uint8_t)fm1__rows();
++        fm1_in.raw[p] = (uint8_t)(fm1__rows()
++#ifdef FM1BS_HELD
++        | fm1bs_held_raw[p]   /* FM-1 Big Screen: the app's presses (fm1bs_mirror.c) */
++#endif
++        );
+         fm1__led_lines(fm1_led[p]);
+         fm1__wait(FM1_LED_US);
+     }
+@@ -445,7 +449,11 @@ static void fm1_input_tick(void)
+         }
+     }
+     fm1__led_lines(0);
+-    fm1_in.raw[p] = (uint8_t)fm1__rows();          /* column p has been latched one tick */
++    fm1_in.raw[p] = (uint8_t)(fm1__rows()
++#ifdef FM1BS_HELD
++        | fm1bs_held_raw[p]   /* FM-1 Big Screen: the app's presses (fm1bs_mirror.c) */
++#endif
++        );          /* column p has been latched one tick */
+     fm1__sr_word(0xFFFFu ^ (1u << n) ^ (n < 2u ? 1u << (11u + n) : 0u));
+     if (n == 0u) {
+         uint32_t np = (fm1_an.probe & 1u) + ((fm1_an.probe >> 1) & 1u) + ((fm1_an.probe >> 2) & 1u);
 diff --git a/firmware/src/app/main_fm1.c b/firmware/src/app/main_fm1.c
-index d052857..17a1e14 100644
+index d052857..10e0db6 100644
 --- a/firmware/src/app/main_fm1.c
 +++ b/firmware/src/app/main_fm1.c
 @@ -222,6 +222,9 @@ static void safe_main(void)
@@ -7,13 +37,13 @@ index d052857..17a1e14 100644
          }
          ota_service();
 +#if FM1_BIG_SCREEN
-+        mirror_service();                        /* FM-1 Big Screen (fm1bs_mirror.c) */
++        fm1bs_service();                        /* FM-1 Big Screen (fm1bs_mirror.c) */
 +#endif
          if (usb.ota_req) {
              usb.ota_req = 0;
              ota_session();                          /* an install commits and resets; else back here (whatever
 diff --git a/firmware/src/lcd.c b/firmware/src/lcd.c
-index 9d2bb37..b1e4cb5 100644
+index 9d2bb37..4f58c13 100644
 --- a/firmware/src/lcd.c
 +++ b/firmware/src/lcd.c
 @@ -69,6 +69,31 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
@@ -21,7 +51,7 @@ index 9d2bb37..b1e4cb5 100644
  static uint16_t lcd_fillbuf[240];
  
 +#if FM1_BIG_SCREEN
-+static void mirror_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c);   /* fm1bs_mirror.c */
++static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c);   /* fm1bs_mirror.c */
 +#endif
 +#if FM1_BIG_SCREEN
 +static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
@@ -56,7 +86,7 @@ index 9d2bb37..b1e4cb5 100644
 +#if FM1_BIG_SCREEN
 +static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 +{
-+    mirror_lcd(x, y, w, h, 0, 0, c);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++    fm1bs_lcd(x, y, w, h, 0, 0, c);       /* FM-1 Big Screen (fm1bs_mirror.c) */
 +    lcd_fill_raw(x, y, w, h, c);
 +}
 +#endif
@@ -82,7 +112,7 @@ index 9d2bb37..b1e4cb5 100644
 +#if FM1_BIG_SCREEN
 +static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 +{
-+    mirror_lcd(x, y, w, h, px, w, 0);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++    fm1bs_lcd(x, y, w, h, px, w, 0);       /* FM-1 Big Screen (fm1bs_mirror.c) */
 +    lcd_blit_raw(x, y, w, h, px);
 +}
 +#endif
@@ -91,14 +121,15 @@ index 9d2bb37..b1e4cb5 100644
  /* ST7789V init: reset, then 16-bit colour, scan direction and IPS inversion;
   * voltage and gamma stay at the defaults. Format: cmd, n, n data bytes;
 diff --git a/firmware/src/main.c b/firmware/src/main.c
-index 1ff54a6..aa09967 100644
+index 1ff54a6..bb9fb02 100644
 --- a/firmware/src/main.c
 +++ b/firmware/src/main.c
-@@ -3,6 +3,20 @@
+@@ -3,6 +3,26 @@
   * (Felucca's layout, as X0X: the HAL is header-only, so everything that touches it is here).
   * The instrument (dsp/drone.c) is a separate unit compiled at -O2 by tools/build.py; this one is
   * -Os. Order matters. */
 +/* FM-1 Big Screen (unofficial build, aikellogg.com): the screen over USB SysEx to FM-1 Big Screen */
++#include <stdint.h>
 +#ifndef FM1_BIG_SCREEN
 +#define FM1_BIG_SCREEN 1
 +#endif
@@ -108,14 +139,19 @@ index 1ff54a6..aa09967 100644
 +#endif
 +#define FM1BS_MASTER 0
 +#define FM1BS_GLOW(c) (fm1_led_dim[c])
++#include <stdint.h>
++#define FM1BS_HELD 1
++static volatile uint8_t fm1bs_held_raw[16];   /* the app's presses, per column (fm1bs_mirror.c) */
 +#define FM1BS_BUFFER 6144u
 +#define FM1BS_NAME "NIAGARA DRIFT 0.3.1"
-+#define FM1BS_REDRAW_ALL ((void)0)
++static void fm1bs_service(void);   /* fm1bs_mirror.c */
++static void fm1bs_redraw(void);   /* the whole screen again: at the end of this file */
++static int32_t fm1bs_master = -1, fm1bs_master_pot = -1;   /* Big Knobs' MASTER (fm1bs_panel.c) */
 +#endif
  #include <stdint.h>
  #include "fm1_time.h"
  #include "fm1_sys.h"
-@@ -154,4 +168,7 @@ static int ann_wire_send(const uint8_t *p, uint32_t n)   /* never waits: no room
+@@ -154,4 +174,10 @@ static int ann_wire_send(const uint8_t *p, uint32_t n)   /* never waits: no room
  #include "app/plat_fm1.c"
  #include "app/project.c"
  #include "app/ui.c"
@@ -123,6 +159,9 @@ index 1ff54a6..aa09967 100644
 +#include "fm1bs_mirror.c"           /* FM-1 Big Screen (MIT) */
 +#endif
  #include "app/main_fm1.c"
++#if FM1_BIG_SCREEN
++static void fm1bs_redraw(void) { ui.sig[0] = ui.sig[1] = ui.sig[2] = 0; }   /* FM-1 Big Screen: a new viewer gets the whole screen */
++#endif
 diff --git a/firmware/src/usb.c b/firmware/src/usb.c
 index 1f72ae4..3d3327e 100644
 --- a/firmware/src/usb.c
@@ -160,10 +199,10 @@ index 1f72ae4..3d3327e 100644
                   usb.sysex[4] == 0x7F)
 diff --git a/firmware/src/fm1bs_mirror.c b/firmware/src/fm1bs_mirror.c
 new file mode 100644
-index 0000000..b4b61f1
+index 0000000..50983b1
 --- /dev/null
 +++ b/firmware/src/fm1bs_mirror.c
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,105 @@
 +/* SPDX-License-Identifier: MIT
 + * Copyright (c) 2026 Patrick F. Kellogg
 + *
@@ -185,18 +224,21 @@ index 0000000..b4b61f1
 + *   the firmware has them (FM1BS_GLOW), the softer glows the same way (dim, breathing, mid-level LEDs that aren't fully
 + *   lit). When they change, at most every 20 ms, and once a second.
 + */
++#ifndef FM1BS_SOUND
++#define FM1BS_SOUND FM1BS_NAME                   /* a firmware with no sound name for us: its own name */
++#endif
 +#ifndef FM1BS_BUFFER
 +#define FM1BS_BUFFER 6144u
 +#endif
 +#define SM_BUFFER FM1BS_BUFFER
 +#include "screen_mirror.c"
 +
-+static uint16_t mirror_row[240];                 /* one row, back in RGB565 order (the LCD's buffers are byte-swapped) */
-+static uint8_t mirror_lost;                      /* rows dropped: the whole screen again when there's room */
-+static uint32_t mirror_full_at;                  /* the last whole-screen redraw asked for (at most twice a second) */
++static uint16_t fm1bs_row[240];                 /* one row, back in RGB565 order (the LCD's buffers are byte-swapped) */
++static uint8_t fm1bs_lost;                      /* rows dropped: the whole screen again when there's room */
++static uint32_t fm1bs_full_at;                  /* the last whole-screen redraw asked for (at most twice a second) */
 +
 +/* One SysEx message into usb.c's ring, or -2 (busy) when it has no room for all of it: never waits */
-+static int mirror_send(const uint8_t *m, unsigned n)
++static int fm1bs_wire_send(const uint8_t *m, unsigned n)
 +{
 +    if (!usb.config)
 +        return -1;
@@ -207,10 +249,13 @@ index 0000000..b4b61f1
 +
 +/* lcd.c: a rectangle about to go to the LCD; px (byte-swapped, stride pixels a row) or, for a fill, NULL and the
 + * colour c */
-+static void mirror_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c)
++#ifndef FM1BS_RECT_MS
++#define FM1BS_RECT_MS 400u   /* longest a single rectangle may hold the screen (a firmware drawing big areas at once: more) */
++#endif
++static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c)
 +{
 +    uint32_t r, i, start = fm1_ms;
-+    if (!sm_on() || mirror_lost || x >= 240u || y >= 240u)
++    if (!sm_on() || fm1bs_lost || x >= 240u || y >= 240u)
 +        return;
 +    if (x + w > 240u)
 +        w = 240u - x;
@@ -218,149 +263,57 @@ index 0000000..b4b61f1
 +        h = 240u - y;
 +    for (r = 0; r < h; r++) {
 +        uint32_t t0 = fm1_ms;
-+        if (fm1_ms - start > 400u) {                   /* the host isn't keeping up: never hold the screen longer */
-+            mirror_lost = 1;
++        if (fm1_ms - start > FM1BS_RECT_MS) {          /* the host isn't keeping up: never hold the screen longer */
++            fm1bs_lost = 1;
 +            return;
 +        }
 +        for (i = 0; i < w; i++)
-+            mirror_row[i] = px ? (uint16_t)((px[r * stride + i] >> 8) | (px[r * stride + i] << 8)) : c;
-+        while (!sm_rows(mirror_row, x, y + r, w, 1)) {   /* full: send some, briefly; else the whole screen later */
-+            sm_poll(fm1_ms, mirror_send);
++            fm1bs_row[i] = px ? (uint16_t)((px[r * stride + i] >> 8) | (px[r * stride + i] << 8)) : c;
++        while (!sm_rows(fm1bs_row, x, y + r, w, 1)) {   /* full: send some, briefly; else the whole screen later */
++            sm_poll(fm1_ms, fm1bs_wire_send);
 +            if (fm1_ms - t0 > 60u) {
-+                mirror_lost = 1;
++                fm1bs_lost = 1;
 +                return;
 +            }
 +        }
 +    }
 +}
 +
-+/* ---- Big Knobs: clicks from the app, added to the encoders' own count in the main loop (as the scan would) */
-+static volatile int8_t fm1bs_turns[8];
++#define FM1BS_SEND fm1bs_wire_send
++#define FM1BS_LISTENING sm_name_live
++#include "fm1bs_panel.c"                         /* Big Knobs, Key Lights, the remote presses */
++
 +int fm1bs_sysex(const uint8_t *m, unsigned n)
 +{
-+    if (n == 8u && m[4] == 4u && m[7] == 0xF7u) {
-+        int32_t d = m[6] & 127u;
-+        if (d >= 64)
-+            d -= 128;
-+        if (m[5] < 8u)
-+            fm1bs_turns[m[5]] = (int8_t)(fm1bs_turns[m[5]] + d);
++    if (fm1bs_panel_sysex(m, n))
 +        return 1;
-+    }
-+#if FM1BS_MASTER
-+    if (n == 8u && m[4] == 6u && m[7] == 0xF7u) {
-+        fm1bs_master = (int32_t)(m[5] & 127u) | (int32_t)(m[6] & 127u) << 7;
-+        if (fm1bs_master > 1023)
-+            fm1bs_master = 1023;
-+        fm1bs_master_pot = -1;                       /* the real knob's place now: moving it takes over again */
-+        return 1;
-+    }
-+#endif
-+#ifdef FM1BS_HELD
-+    if (n == 8u && m[4] == 7u && m[7] == 0xF7u) {
-+        uint32_t c, r;
-+        for (c = 0; c < FM1_NCOL; c++)
-+            for (r = 1; r < 5u; r++)
-+                if (m[5] < 41u && FM1_KEYMAP[r][c] == (int8_t)m[5]) {
-+                    if (m[6])
-+                        fm1bs_held_raw[c] = (uint8_t)(fm1bs_held_raw[c] | 1u << r);
-+                    else
-+                        fm1bs_held_raw[c] = (uint8_t)(fm1bs_held_raw[c] & ~(1u << r));
-+                }
-+        return 1;
-+    }
-+#endif
 +    return sm_sysex(m, n);
 +}
 +
-+static void fm1bs_knobs(void)
-+{
-+#ifdef FM1_NENC
-+    uint32_t e;
-+    for (e = 0; e < FM1_NENC && e < 8u; e++)
-+        if (fm1bs_turns[e]) {
-+            uint32_t k = fm1__lock();
-+            int32_t d = fm1bs_turns[e];
-+            fm1bs_turns[e] = 0;
-+            fm1_in.enc_steps[e] = (int16_t)(fm1_in.enc_steps[e] + d);
-+            fm1__unlock(k);
-+        }
-+#endif
-+}
-+
-+/* ---- Key Lights: the lit LEDs to the app (fm1_led: a packed row byte per column; FM1_KEYMAP: ids) */
-+static void fm1bs_lights(void)
-+{
-+#if defined(FM1_NCOL) && defined(FM1_NKEY)
-+    static uint32_t sent_at, last_k = 0xFFFFFFFFu, last_b = 0xFFFFFFFFu, last_gk, last_gb;
-+    uint32_t c, r, keys = 0, btns = 0, gk = 0, gb = 0, n = 12u;
-+    uint8_t m[18];
-+    if (!sm_name_live || fm1_ms - sent_at < 20u)
-+        return;
-+    for (c = 0; c < FM1_NCOL; c++)
-+        for (r = 1; r < 5u; r++) {
-+            int32_t id = FM1_KEYMAP[r][c];
-+            uint32_t lit = (fm1_led[c] >> r) & 1u, glow = 0;
-+#ifdef FM1BS_GLOW
-+            glow = !lit && ((FM1BS_GLOW(c)) >> r & 1u);
-+#endif
-+            if (id < 0 || !(lit | glow))
-+                continue;
-+            if (id < 14) {
-+                if (lit) btns |= 1u << id; else gb |= 1u << id;
-+            } else if (id < 41) {
-+                if (lit) keys |= 1u << (id - 14); else gk |= 1u << (id - 14);
-+            }
-+        }
-+    if (keys == last_k && btns == last_b && gk == last_gk && gb == last_gb && fm1_ms - sent_at < 1000u)
-+        return;
-+    m[0] = 0xF0; m[1] = 0x7D; m[2] = 'F'; m[3] = 'S'; m[4] = 5;
-+    m[5] = keys & 127u; m[6] = keys >> 7 & 127u; m[7] = keys >> 14 & 127u; m[8] = keys >> 21 & 127u;
-+    m[9] = btns & 127u; m[10] = btns >> 7 & 127u; m[11] = 0xF7;
-+#ifdef FM1BS_GLOW
-+    m[11] = gk & 127u; m[12] = gk >> 7 & 127u; m[13] = gk >> 14 & 127u; m[14] = gk >> 21 & 127u;
-+    m[15] = gb & 127u; m[16] = gb >> 7 & 127u; m[17] = 0xF7;
-+    n = 18u;
-+#endif
-+    if (mirror_send(m, n) == 0) {
-+        last_k = keys;
-+        last_b = btns;
-+        last_gk = gk;
-+        last_gb = gb;
-+        sent_at = fm1_ms;
-+    }
-+#endif
-+}
-+
 +/* main loop: send what's queued; a new viewer (or rows dropped) gets the whole screen redrawn */
-+static void mirror_service(void)
++static void fm1bs_service(void)
 +{
 +    static uint32_t named_at;
-+    sm_poll(fm1_ms, mirror_send);
++    sm_poll(fm1_ms, fm1bs_wire_send);
 +    if (fm1_ms - named_at >= 100u) {
 +        named_at = fm1_ms;
-+        sm_name(FM1BS_NAME, fm1_ms, mirror_send);
-+    }
-+    fm1bs_knobs();
-+    fm1bs_lights();
-+#ifdef FM1BS_HELD
-+    if (!sm_on()) {                                   /* the app went away: let go of everything it held */
-+        uint32_t c;
-+        for (c = 0; c < FM1_NCOL; c++)
-+            fm1bs_held_raw[c] = 0;
-+    }
++#ifndef FM1BS_NO_NAME
++        sm_name(FM1BS_SOUND, fm1_ms, fm1bs_wire_send);   /* the sound playing (or the firmware's name) */
 +#endif
-+    if (sm_take_full_request() || (mirror_lost && sm_on() && fm1_ms - mirror_full_at >= 500u)) {
-+        mirror_lost = 0;
-+        mirror_full_at = fm1_ms;
-+        FM1BS_REDRAW_ALL;
++    }
++    fm1bs_panel_service();
++    if (sm_take_full_request() || (fm1bs_lost && sm_on() && fm1_ms - fm1bs_full_at >= 500u)) {
++        fm1bs_lost = 0;
++        fm1bs_full_at = fm1_ms;
++        fm1bs_redraw();
 +    }
 +}
 diff --git a/firmware/src/screen_mirror.c b/firmware/src/screen_mirror.c
 new file mode 100644
-index 0000000..50efb9d
+index 0000000..c511b99
 --- /dev/null
 +++ b/firmware/src/screen_mirror.c
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,137 @@
 +/* SPDX-License-Identifier: MIT
 + * Copyright (c) 2026 Patrick F. Kellogg
 + *
@@ -380,7 +333,10 @@ index 0000000..50efb9d
 +#define SM_TIMEOUT 3000u
 +
 +/* (sm_ prefixed: a firmware built as one compilation unit, like ChoralRoot, may have its own "buffer", "length"...) */
-+static uint8_t sm_buffer[SM_BUFFER];
++#ifndef SM_SECTION
++#define SM_SECTION /* a firmware short of RAM can place the buffer elsewhere (its .pool: Melodee's, as its first Big Screen) */
++#endif
++static uint8_t sm_buffer[SM_BUFFER] SM_SECTION;
 +static unsigned sm_length, sm_sent, sm_live, sm_hello, sm_full;
 +static uint32_t sm_heard;
 +static unsigned sm_name_hello, sm_name_live, sm_name_due;
