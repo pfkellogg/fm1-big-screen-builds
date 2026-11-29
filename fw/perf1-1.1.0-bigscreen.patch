@@ -1,3 +1,33 @@
+diff --git a/firmware/hal/fm1_input.h b/firmware/hal/fm1_input.h
+index e5aec4c..038d107 100644
+--- a/firmware/hal/fm1_input.h
++++ b/firmware/hal/fm1_input.h
+@@ -212,7 +212,11 @@ static void fm1_input_scan(void)
+         fm1__led_lines(0);
+         fm1__sr_word(0xFFFFu ^ (1u << p) ^ (p < 2u ? 1u << (11u + p) : 0u));
+         fm1__wait(FM1_SETTLE_US);
+-        fm1_in.raw[p] = (uint8_t)fm1__rows();
++        fm1_in.raw[p] = (uint8_t)(fm1__rows()
++#ifdef FM1BS_HELD
++        | fm1bs_held_raw[p]   /* FM-1 Big Screen: the app's presses (fm1bs_mirror.c) */
++#endif
++        );
+         fm1__led_lines(fm1_led[p]);
+         fm1__wait(FM1_LED_US);
+     }
+@@ -278,7 +282,11 @@ FM1_IN_TICK void fm1_input_tick(void)
+ {
+     uint32_t p = fm1__tick_col, n = p + 1u == FM1_NCOL ? 0u : p + 1u;
+     fm1__led_lines(0);
+-    fm1_in.raw[p] = (uint8_t)fm1__rows();          /* column p has been latched one tick */
++    fm1_in.raw[p] = (uint8_t)(fm1__rows()
++#ifdef FM1BS_HELD
++        | fm1bs_held_raw[p]   /* FM-1 Big Screen: the app's presses (fm1bs_mirror.c) */
++#endif
++        );          /* column p has been latched one tick */
+     fm1__sr_word(0xFFFFu ^ (1u << n) ^ (n < 2u ? 1u << (11u + n) : 0u));
+     fm1__led_lines(fm1_led[n] | (fm1_led_dim_div && fm1__dim_frame == 0u ? fm1_led_dim[n] : 0u) |
+                    (fm1_led_dim2_div && fm1__dim2_frame == 0u ? fm1_led_dim2[n] : 0u));
 diff --git a/firmware/src/app/main_fm1.c b/firmware/src/app/main_fm1.c
 index 04a98d6..aff1ee4 100644
 --- a/firmware/src/app/main_fm1.c
@@ -101,10 +131,10 @@ index d95769e..fb87c37 100644
  /* ST7789V init (1.0.2): M-VAVE's own, from fm1-open's app/board/lcd.inc (GPL-3.0-only WITH the linking exception,
   * (c) 2026 M-VAVE). Newer FM-1s (a logo on the front) have a panel batch whose power-on voltages and gamma differ: with
 diff --git a/firmware/src/main.c b/firmware/src/main.c
-index 7e9e27c..0572b08 100644
+index 7e9e27c..18e28c0 100644
 --- a/firmware/src/main.c
 +++ b/firmware/src/main.c
-@@ -3,6 +3,24 @@
+@@ -3,6 +3,27 @@
   * (Felucca's layout, as X0X: the HAL is header-only, so everything that touches it is here).
   * The instrument (dsp/amb.c) is a separate unit compiled at -O2 by tools/build.py; this one is
   * -Os. Order matters. */
@@ -120,6 +150,9 @@ index 7e9e27c..0572b08 100644
 +#define FM1BS_MASTER 1
 +#define FM1BS_RECT_MS 1500u
 +#define FM1BS_GLOW(c) (fm1_led_dim[c])
++#include <stdint.h>
++#define FM1BS_HELD 1
++static volatile uint8_t fm1bs_held_raw[16];   /* the app's presses, per column (fm1bs_mirror.c) */
 +#define FM1BS_BUFFER 1024u
 +#define FM1BS_NAME "PERF-1 1.1.0"
 +static void fm1bs_service(void);   /* fm1bs_mirror.c */
@@ -129,7 +162,7 @@ index 7e9e27c..0572b08 100644
  #include <stdint.h>
  #include "fm1_time.h"
  #include "fm1_sys.h"
-@@ -13,6 +31,23 @@
+@@ -13,6 +34,23 @@
  #include "fm1_timer.h"
  #include "fm1_audio.h"
  #include "fm1_adc.h"
@@ -153,7 +186,7 @@ index 7e9e27c..0572b08 100644
  #include "fm1_lcd_hw.h"
  #include "fm1_flash.h"
  #include "fm1_xip.h"
-@@ -180,4 +215,10 @@ static void ota_commit(const uint8_t *parm)
+@@ -180,4 +218,10 @@ static void ota_commit(const uint8_t *parm)
  #include "app/plat_fm1.c"
  #include "app/project.c"
  #include "app/ui.c"
