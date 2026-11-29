@@ -131,7 +131,7 @@ index 4f2f678..105177d 100644
  /* ST7789V init: M-VAVE's own full setup for the FM-1's panel, from fm1_open app/board/lcd.inc
   * (Copyright (c) 2026 M-VAVE, GPL-3.0-only WITH GPL-3.0-linking-exception): display off, wake, then porch, gate,
 diff --git a/firmware/src/main.c b/firmware/src/main.c
-index 10c11b3..5dc30b0 100644
+index 10c11b3..7b975f1 100644
 --- a/firmware/src/main.c
 +++ b/firmware/src/main.c
 @@ -3,6 +3,26 @@
@@ -194,7 +194,7 @@ index 10c11b3..5dc30b0 100644
 +#endif
  #include "app/main_fm1.c"
 +#if FM1_BIG_SCREEN
-+static void fm1bs_redraw(void) { (void)0; }   /* FM-1 Big Screen: a new viewer gets the whole screen */
++static void fm1bs_redraw(void) { ui.sig[0] = ui.sig[1] = 0; }   /* FM-1 Big Screen: a new viewer gets the whole screen */
 +#endif
 diff --git a/firmware/src/usb.c b/firmware/src/usb.c
 index a88deb6..6198a9e 100644

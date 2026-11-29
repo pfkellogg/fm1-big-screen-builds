@@ -131,7 +131,7 @@ index 9d2bb37..4f58c13 100644
  /* ST7789V init: reset, then 16-bit colour, scan direction and IPS inversion;
   * voltage and gamma stay at the defaults. Format: cmd, n, n data bytes;
 diff --git a/firmware/src/main.c b/firmware/src/main.c
-index bc2c5d4..5f1e851 100644
+index bc2c5d4..db2b991 100644
 --- a/firmware/src/main.c
 +++ b/firmware/src/main.c
 @@ -3,6 +3,26 @@
@@ -194,7 +194,7 @@ index bc2c5d4..5f1e851 100644
 +#endif
  #include "app/main_fm1.c"
 +#if FM1_BIG_SCREEN
-+static void fm1bs_redraw(void) { (void)0; }   /* FM-1 Big Screen: a new viewer gets the whole screen */
++static void fm1bs_redraw(void) { ui.redraw = 1, ui.pet_signature = 0xffffffffu, ui.scene_motion = 0xffffffffu; }   /* FM-1 Big Screen: a new viewer gets the whole screen */
 +#endif
 diff --git a/firmware/src/usb.c b/firmware/src/usb.c
 index c171063..351e326 100644
