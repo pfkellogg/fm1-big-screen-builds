@@ -1,0 +1,133 @@
+--- cleaner/fm1/fm1.toml.orig	2026-11-29 07:19:35
++++ cleaner/fm1/fm1.toml	2026-11-29 07:27:16
+@@ -3,6 +3,8 @@
+ # InfeKt-FM1 on fm1-base (tools/build.py): the engine from the Bluetooth build (build/cleaner_ble/engine,
+ # make_engine.py), this app around it
+ name = "CLEANER"                # (the build's file names; the product name: app.h APP_NAME, usb_product)
++mirror = true                  # FM-1 Big Screen (unofficial test build, aikellogg.com)
++ble_heap_kb = 22               # FM-1 Big Screen test: room for the mirror
+ id_prefix = "FM-1_49"          # package identity: dev FM-1_4900 (1.19.4 and before: FM-1_13, the page's FORMER_IDS)
+ usb_manufacturer = "J0kerpack"
+ usb_product = "InfeKt-FM1"     # (a former name until 0.97)
+--- cleaner/fm1/app.h.orig	2026-11-29 07:19:35
++++ cleaner/fm1/app.h	2026-11-29 08:01:39
+@@ -1,3 +1,10 @@
++/* FM-1 Big Screen test: the mirror at its smallest */
++#ifndef MRQ
++#define MRQ 1536u
++#endif
++#ifndef MR_SEGW
++#define MR_SEGW 240u
++#endif
+ /* SPDX-License-Identifier: GPL-3.0-only */
+ /* Copyright (C) 2026 J0KERPACK */
+ /* The development engine on fm1-base: the app's half of the contract with the platform (fm1-base device/unity.c). */
+@@ -18,6 +25,9 @@
+                                           * C3: the own reverb and shimmer; a build with the own reverb in the development engine's
+                                           * place shows an "R" after it, app.c HYB_RVTAG) */
+ #define APP_NAME "INFEKT-FM1"            /* the product name (the splash, GLO > ABOUT; a former name until 0.97) */
++#define APP_REDRAW                       /* FM-1 Big Screen test build: app_redraw() in app.c (the mirror lost a part) */
++void app_redraw(void);
++#define FM1BS_MIRROR_PACE                /* FM-1 Big Screen test build: the mirror waits for USB, never drops */
+ #define APP_SPLASH                       /* the boot image (splash.c, 0.99): drawn if one is stored, else the name: */
+ #define APP_SPLASH_RGB RGB(232, 28, 20)  /* red on the image's dark background */
+ #define APP_SPLASH_BG RGB(14, 8, 10)
+--- cleaner/fm1/app.c.orig	2026-11-29 07:36:00
++++ cleaner/fm1/app.c	2026-11-29 07:53:26
+@@ -15330,4 +15330,16 @@
+         t_status = now;
+         draw_prof(prof_avg, plat_cpu_pct(), sy_split[0], sy_split[1]);
+     }                                    /* (no status line: sound before the GUI; its rows are the views') */
++}
++
++#ifdef APP_REDRAW
++/* FM-1 Big Screen (unofficial test build, aikellogg.com): the mirror lost a part of the screen: the page and the
++ * LCD strip drawn again at the next frame, as a page change does (view_reset), nothing else changed */
++void app_redraw(void)
++{
++                                         /* as app_ui_init (without its clear): everything drawn again, */
++    ui.last = -1;
++    lcd_la[0] = 0;                       /* the LCD strip too (its text cache forgotten) */
++    ui.d_lcd = ui.d_tabs = ui.d_rows = 1;
+ }
++#endif
+--- fm1-base/device/mirror.c.orig	2026-11-29 07:25:59
++++ fm1-base/device/mirror.c	2026-11-29 07:57:25
+@@ -81,7 +81,9 @@
+ #define MR_REDRAW_MS 50u                              /* dirty rows: the UI asked to draw again this often at most, */
+ #define MR_REDRAW_ROOM (MRQ * 3u / 4u)                /* once the ring has this much room */
+ #define MR_HASH(c) ((((uint32_t)(c)) * 40503u) >> 10 & 63u)
++#ifndef MR_SEGW                                       /* FM-1 Big Screen test build: app.h may set it smaller */
+ #define MR_SEGW 30u                                   /* a row's segments: only the changed ones are sent */
++#endif
+ #define MR_NSEG (MR_W / MR_SEGW)
+ #define MR_MROWS 32u                                  /* rows a rect frame takes at most */
+ #define MR_NIN 21u
+@@ -221,6 +223,16 @@
+ /* the frame in mr_wire (w bytes) to the ring: 1 sent, 0 no room */
+ static int mr_send(uint32_t w)
+ {
++#ifdef FM1BS_MIRROR_PACE
++    /* FM-1 Big Screen (unofficial test build, aikellogg.com): wait for room (the USB interrupt drains the ring) rather
++     * than drop, up to 150 ms: the app draws at the link's pace while the big screen is on, every picture whole (the
++     * audio renders in its interrupt, not here) */
++    {
++        uint32_t t0 = plat_ms();
++        while (!mr_busy() && mr_free() < w && plat_ms() - t0 < 150u) {
++        }
++    }
++#endif
+     if (mr_busy() || mr_free() < w)
+         return 0;
+     mr_put(mr_wire, w);
+@@ -371,13 +383,28 @@
+     mr.lit_k = keys;
+ }
+ 
++static void mr_wr16(uint8_t *p, uint32_t v);
++static void mr_wr32(uint8_t *p, uint32_t v);
+ static void mr_hello(void)
+ {
+     mr_msg[6] = MR_VERSION;
+     mr_msg[7] = mirror_on;
+     mr_msg[8] = MR_W - 1u;
+     mr_msg[9] = MR_H - 1u;
++#ifdef FM1BS_DEBUG_HELLO                              /* FM-1 Big Screen test: the counters after the hello */
++    {
++        uint32_t v[8], k, nd = 0;
++        for (k = 0; k < MR_H; k++)
++            nd += mr_bit(mr.dirty, k) ? 1u : 0u;
++        v[0] = mr.redraws; v[1] = mr.drops; v[2] = mr.skipped; v[3] = mr.rects;
++        v[4] = mr_free(); v[5] = mr.ask_redraw; v[6] = nd; v[7] = plat_ms() - mr.redraw_t;
++        for (k = 0; k < 8u; k++)
++            mr_wr32(mr_msg + 10 + 4u * k, v[k]);
++    }
++    mr_ctl_send(mr_wire, mr_seal(MR_REQ, 36));
++#else
+     mr_ctl_send(mr_wire, mr_seal(MR_REQ, 4));
++#endif
+ }
+ 
+ static void mr_all_dirty(void)
+@@ -503,6 +530,9 @@
+         mr.redraw_t = now;
+         mr.redraws++;
+         mr_redraw();
++#ifdef FM1BS_MIRROR_PACE
++        memset(mr.dirty, 0, sizeof mr.dirty);         /* (paced: the app's redraw arrives whole; a drop marks rows again) */
++#endif
+     }
+     if (now - mr.input_t < MR_INPUT_MS)
+         return;
+--- fm1-base/tools/build.py.orig	2026-11-29 07:19:35
++++ fm1-base/tools/build.py	2026-11-29 07:19:35
+@@ -588,7 +588,7 @@
+     units = [("cc", "-c", BSP / "chip" / "crt0.S", "-o", OUT / "crt0.o"),
+              ("cc", "-c", BSP / "chip" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),
+              ("cc", "-c", BSP / "chip" / "fm1_isr.S", "-o", OUT / "fm1_isr.o"),
+-             ("cc", *flags, *ir_out, "-c", SRC / "device" / "unity.c", "-o", OUT / ("unity.ll" if ir else "unity.o"))]
++             ("cc", *[f if f != "-Os" or not os.environ.get("FM1BS_UNITY_OZ") else "-Oz" for f in flags], *ir_out, "-c", SRC / "device" / "unity.c", "-o", OUT / ("unity.ll" if ir else "unity.o"))]
+     objs = [OUT / "crt0.o", OUT / "fm1_vec.o", OUT / "fm1_isr.o", OUT / "unity.o"]
+     if CPU2:                                      # the second core's entry and stacks
+         units.append(("cc", "-c", BSP / "chip" / "fm1_cpu1.S", "-o", OUT / "fm1_cpu1.o"))
+# build: FM1BS_UNITY_OZ=1 FM1B_POOL_SPARE=4096 AC79_SDK=<pinned d179b44> sh build_multi_ble.sh --release 1.19.8-bs

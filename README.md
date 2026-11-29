@@ -7,7 +7,7 @@ author's own firmware, built from their published source with a small addition, 
 **Big Knobs** and **Key Lights** where the firmware allows. Pick one and see what it looks like at
 **[aikellogg.com › Big Screen FWs](https://aikellogg.com/#/make-big-screen)**.
 
-**186 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
+**187 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
 exact source (repository and commit) are in the table, and each build's `.patch` is the complete set of changes.
 These builds are not made or supported by the authors: problems with a build go to
 [this repository's issues](https://github.com/pfkellogg/fm1-big-screen-builds/issues), not to them.
@@ -116,6 +116,7 @@ resources file too: install the `.fwsc`, then send `-res.bin` with Melodee's own
 | HERA 1.1 | Ben Badio | GPL-3.0 | [benbadio/hera-fm1](https://github.com/benbadio/hera-fm1/tree/2c99af2141217e1e0083da39049ace432efa1cd1) | [hera-1.1-bigscreen.fwsc](fw/hera-1.1-bigscreen.fwsc) · [patch](fw/hera-1.1-bigscreen.patch) | FM-1 Big Screen code added |
 | Hungry Travis 2026.11.10 | Trust This Mechanism | GPL-3.0 | [adamcharleswilsonmusic-code/Hungry-Travis](https://github.com/adamcharleswilsonmusic-code/Hungry-Travis/tree/d32278e66409b63c6cd9d2b50cb7b1d0042073a8) | [hungrytravis-2026.11.10-bigscreen.fwsc](fw/hungrytravis-2026.11.10-bigscreen.fwsc) · [patch](fw/hungrytravis-2026.11.10-bigscreen.patch) | FM-1 Big Screen code added |
 | HYP-1 1.5.70 | RedtailWorks | GPL-3.0 | [RustyPawz/fm1-HYP1](https://github.com/RustyPawz/fm1-HYP1/tree/95349144a8787760622bc07628e9909b93d05852) | [hyp1-1.5.70-bigscreen.fwsc](fw/hyp1-1.5.70-bigscreen.fwsc) · [patch](fw/hyp1-1.5.70-bigscreen.patch) | FM-1 Big Screen code added |
+| InfeKt-FM1 1.19.8 | J0KERPACK | GPL-3.0-only | [j0kerpack/InfeKt-FM1](https://github.com/j0kerpack/InfeKt-FM1/tree/59faccf8da638added839c959cde0bd3ea1e256f) | [infekt-1.19.8-bigscreen.fwsc](fw/infekt-1.19.8-bigscreen.fwsc) · [patch](fw/infekt-1.19.8-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on; squeezed: nothing switched off: Bluetooth's heap 22 KB (from 24), the menus and screen code compiled for size (-Oz), the mirror's buffers at their smallest, paced |
 | INSERT COIN 0.9 | swtdr34mz (based on Blop by Obsimo) | GPL-3.0 | [swtdr34mz-afk/INSERT_COIN](https://github.com/swtdr34mz-afk/INSERT_COIN/tree/9c6952b256c3b757f8b5c8ea6043a3327e3ff859) | [insertcoin-0.9-bigscreen.fwsc](fw/insertcoin-0.9-bigscreen.fwsc) · [patch](fw/insertcoin-0.9-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | J6 1.4.0 | JackieAlacrity2373 | MPL-2.0 | [JackieAlacrity2373/fm1-j6](https://github.com/JackieAlacrity2373/fm1-j6/tree/36f033fe8f6fde178be957c073f9b3ad7e4d53ab) | [j6-1.4.0-bigscreen.fwsc](fw/j6-1.4.0-bigscreen.fwsc) · [patch](fw/j6-1.4.0-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | Jam Playground 1.2.0 | Bob Perry | GPL-3.0 | [BunnyOrchard/jam-playground](https://github.com/BunnyOrchard/jam-playground/tree/114fbafeefbb2c808ca92d1f51a4202f2c4e4e85) | [jam-1.2.0-bigscreen.fwsc](fw/jam-1.2.0-bigscreen.fwsc) · [patch](fw/jam-1.2.0-bigscreen.patch) | FM-1 Big Screen code added |
