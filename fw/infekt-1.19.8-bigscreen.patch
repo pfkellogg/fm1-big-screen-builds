@@ -52,7 +52,7 @@
  }
 +#endif
 --- fm1-base/device/mirror.c.orig	2026-11-29 07:25:59
-+++ fm1-base/device/mirror.c	2026-11-29 07:57:25
++++ fm1-base/device/mirror.c	2026-11-29 09:08:02
 @@ -81,7 +81,9 @@
  #define MR_REDRAW_MS 50u                              /* dirty rows: the UI asked to draw again this often at most, */
  #define MR_REDRAW_ROOM (MRQ * 3u / 4u)                /* once the ring has this much room */
@@ -63,7 +63,7 @@
  #define MR_NSEG (MR_W / MR_SEGW)
  #define MR_MROWS 32u                                  /* rows a rect frame takes at most */
  #define MR_NIN 21u
-@@ -221,6 +223,16 @@
+@@ -221,6 +223,17 @@
  /* the frame in mr_wire (w bytes) to the ring: 1 sent, 0 no room */
  static int mr_send(uint32_t w)
  {
@@ -72,15 +72,16 @@
 +     * than drop, up to 150 ms: the app draws at the link's pace while the big screen is on, every picture whole (the
 +     * audio renders in its interrupt, not here) */
 +    {
-+        uint32_t t0 = plat_ms();
-+        while (!mr_busy() && mr_free() < w && plat_ms() - t0 < 150u) {
++        uint32_t t0 = plat_ticks24();        /* (the free-running timer: it runs with interrupts off too, as on the
++                                              * crash screen, where plat_ms stops: as fm1-base 38511d0) */
++        while (!mr_busy() && mr_free() < w && plat_ticks24() - t0 < 150000u * PLAT_TICKS_PER_US) {
 +        }
 +    }
 +#endif
      if (mr_busy() || mr_free() < w)
          return 0;
      mr_put(mr_wire, w);
-@@ -371,13 +383,28 @@
+@@ -371,13 +384,28 @@
      mr.lit_k = keys;
  }
  
@@ -109,7 +110,7 @@
  }
  
  static void mr_all_dirty(void)
-@@ -503,6 +530,9 @@
+@@ -503,6 +531,9 @@
          mr.redraw_t = now;
          mr.redraws++;
          mr_redraw();
@@ -130,4 +131,4 @@
      objs = [OUT / "crt0.o", OUT / "fm1_vec.o", OUT / "fm1_isr.o", OUT / "unity.o"]
      if CPU2:                                      # the second core's entry and stacks
          units.append(("cc", "-c", BSP / "chip" / "fm1_cpu1.S", "-o", OUT / "fm1_cpu1.o"))
-# build: FM1BS_UNITY_OZ=1 FM1B_POOL_SPARE=4096 AC79_SDK=<pinned d179b44> sh build_multi_ble.sh --release 1.19.8-bs
+# build: FM1BS_UNITY_OZ=1 FM1B_POOL_SPARE=4096 AC79_SDK=<JieLi AC79 SDK at d179b44> sh build_multi_ble.sh --release 1.19.8-bs
