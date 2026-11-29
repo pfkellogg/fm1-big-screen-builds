@@ -7,7 +7,7 @@ author's own firmware, built from their published source with a small addition, 
 **Big Knobs** and **Key Lights** where the firmware allows. Pick one and see what it looks like at
 **[aikellogg.com › Big Screen FWs](https://aikellogg.com/#/make-big-screen)**.
 
-**187 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
+**188 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
 exact source (repository and commit) are in the table, and each build's `.patch` is the complete set of changes.
 These builds are not made or supported by the authors: problems with a build go to
 [this repository's issues](https://github.com/pfkellogg/fm1-big-screen-builds/issues), not to them.
@@ -165,6 +165,7 @@ resources file too: install the `.fwsc`, then send `-res.bin` with Melodee's own
 | P-Vox 1.2-7869-fm1 | Hans Volt | GPL-3.0 | [HanzVolt/P-Vox](https://github.com/HanzVolt/P-Vox/tree/229bf879d32eed2956db0ea75e687d29215c59f2) | [pvox-1.2-7869-fm1-bigscreen.fwsc](fw/pvox-1.2-7869-fm1-bigscreen.fwsc) · [patch](fw/pvox-1.2-7869-fm1-bigscreen.patch) | FM-1 Big Screen code added |
 | PaperLagoon 1.1 | hacha | GPL-3.0 | [hacha/paperlagoon](https://github.com/hacha/paperlagoon/tree/6cdbb9994833d425dff0f486983a18763935b335) | [paperlagoon-1.1-bigscreen.fwsc](fw/paperlagoon-1.1-bigscreen.fwsc) · [patch](fw/paperlagoon-1.1-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | Penumbra 1.13 | Lunar Eclipse Forge | GPL-3.0 | [MadMooneyham/Penumbra](https://github.com/MadMooneyham/Penumbra/tree/7c23a8a1a9fc3d2ce338f9f6400a60899870dbdd) | [penumbra-1.13-bigscreen.fwsc](fw/penumbra-1.13-bigscreen.fwsc) · [patch](fw/penumbra-1.13-bigscreen.patch) | FM-1 Big Screen code added |
+| PERF-1 1.1.0 | deamonSLINKY | GPL-3.0 | [deamonSLINKY/PERF-1](https://github.com/deamonSLINKY/PERF-1/tree/81c2c4e8f43bea6510204770d33413ac84262280) | [perf1-1.1.0-bigscreen.fwsc](fw/perf1-1.1.0-bigscreen.fwsc) · [patch](fw/perf1-1.1.0-bigscreen.patch) | FM-1 Big Screen code added |
 | Plissken 0.32 | OscarDad | MPL-2.0 | [dustekin/plissken](https://github.com/dustekin/plissken/tree/6e2b43fa0fe8846364ee798dc7025e699323b658) | [plissken-0.32-bigscreen.fwsc](fw/plissken-0.32-bigscreen.fwsc) · [patch](fw/plissken-0.32-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | Pocket Band 0.4 | elpabl0 | GPL-3.0 | [elpabl0/pocketband](https://github.com/elpabl0/pocketband/tree/7c33e36a8a06384bfcf5ef0e60fcef7ca81ffe64) | [pocketband-0.4-bigscreen.fwsc](fw/pocketband-0.4-bigscreen.fwsc) · [patch](fw/pocketband-0.4-bigscreen.patch) | FM-1 Big Screen code added |
 | Pocket GammaWave 1.2.1-GW | ShadowTune (GammaWave Audio) | GPL-3.0 | [fvalente/GammaWave-FM1](https://github.com/fvalente/GammaWave-FM1/tree/8bf1a12cdb7c70e86eba81e63cb374d14f9d43e2) | [gammawave-1.2.1-GW-bigscreen.fwsc](fw/gammawave-1.2.1-GW-bigscreen.fwsc) · [patch](fw/gammawave-1.2.1-GW-bigscreen.patch) | FM-1 Big Screen code added |
