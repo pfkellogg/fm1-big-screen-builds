@@ -1,0 +1,40 @@
+diff --git a/app/app.h b/app/app.h
+index d59bb45..4fb42d3 100644
+--- a/app/app.h
++++ b/app/app.h
+@@ -1,3 +1,11 @@
++/* FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's mirror turned on (fm1.toml mirror = true), its
++ * buffers smaller so it fits: the send ring and the row segments (device/mirror.c) */
++#ifndef MRQ
++#define MRQ 1536u
++#endif
++#ifndef MR_SEGW
++#define MR_SEGW 240u
++#endif
+ /* SPDX-License-Identifier: MPL-2.0 */
+ /* REEL-1: a tape-reel sampler for the M-VAVE FM-1 on fm1-base. Audio from a phone or computer over USB (the FM-1 as
+  * its USB audio output, APP_USB_IN) is recorded into a reel, cut into splices and played back as genes; each splice
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 57730b6..da77216 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # REEL-1's build settings (base/tools/build.py: ./build.sh)
+ name = "REEL"                  # the build's files: reel.fwsc
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_719"         # package identity: dev FM-1_71900, releases FM-1_719XXYYZZ (FM-1_57.. is others')
+ usb_manufacturer = "REEL-1"
+ usb_product = "REEL-1 FM-1"
+diff --git a/firmware.json b/firmware.json
+index 25b8ecd..5067734 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -13,7 +13,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "screen-reader"]
++    "features": ["usb-audio-in", "usb-audio-out", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base (Charles Vestal) and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments). The SAVE scene's wrestler: the 19-Zoll Stammtisch's, with their permission."
+ }
