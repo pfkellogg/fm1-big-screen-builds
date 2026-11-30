@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 7792fb2..2eca8c8 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # SM-87: an MMT-8 style sequencer, an S700/X7000 style sampler and an HR-16 style drum machine for the M-VAVE FM-1 (fm1-base's tools/build.py)
+ name = "SM87"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_87"          # package identity: dev FM-1_8700, releases FM-1_87XXYYZZ
+ usb_manufacturer = "SM-87"
+ usb_product = "SM-87 FM-1"
+diff --git a/firmware.json b/firmware.json
+index ba41631..d5b355f 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader"]
++    "features": ["usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments); the sampler follows Axs7's engine; the effect runs the Alesis MIDIVerb's programs as Eric Brombaugh compiled them (MIDIVerb_RE, g081_audio)."
+ }
