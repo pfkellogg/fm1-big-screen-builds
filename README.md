@@ -7,7 +7,7 @@ author's own firmware, built from their published source with a small addition, 
 **Big Knobs** and **Key Lights** where the firmware allows. Pick one and see what it looks like at
 **[aikellogg.com › Big Screen FWs](https://aikellogg.com/#/make-big-screen)**.
 
-**194 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
+**195 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
 exact source (repository and commit) are in the table, and each build's `.patch` is the complete set of changes.
 These builds are not made or supported by the authors: problems with a build go to
 [this repository's issues](https://github.com/pfkellogg/fm1-big-screen-builds/issues), not to them.
@@ -206,6 +206,7 @@ resources file too: install the `.fwsc`, then send `-res.bin` with Melodee's own
 | STRANGER SYNTH 0.9.0 | swtdr34mz | MPL-2.0 | [swtdr34mz-afk/STRANGER_SYNTH](https://github.com/swtdr34mz-afk/STRANGER_SYNTH/tree/356356ca4a3903c40f60298afb6a1b7903e8d5db) | [strangersynth-0.9.0-bigscreen.fwsc](fw/strangersynth-0.9.0-bigscreen.fwsc) · [patch](fw/strangersynth-0.9.0-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | TastyWaves 1.0.1 | marksweiss | GPL-3.0 | [marksweiss/tastywaves](https://github.com/marksweiss/tastywaves/tree/15fd6986007ef51965303d7fd6410493e89c9ff4) | [tastywaves-1.0.1-bigscreen.fwsc](fw/tastywaves-1.0.1-bigscreen.fwsc) · [patch](fw/tastywaves-1.0.1-bigscreen.patch) | FM-1 Big Screen code added |
 | Tether 1.0 | utopick | MIT | [utopick/fm1-pocket](https://github.com/utopick/fm1-pocket/tree/5f725deb53826c75841db1c55775bba2a8cf6b0a) | [tether-1.0-bigscreen.fwsc](fw/tether-1.0-bigscreen.fwsc) · [patch](fw/tether-1.0-bigscreen.patch) | FM-1 Big Screen code added |
+| Tono 0.74.5 | Pietro Bolcato (Infinite Traces) | GPL-3.0-only | [pietrobolcato/tono](https://github.com/pietrobolcato/tono/tree/5cb905ae6d791a8b4bf813c03472e9e3f943c2ab) | [tono-0.74.5-bigscreen.fwsc](fw/tono-0.74.5-bigscreen.fwsc) · [patch](fw/tono-0.74.5-bigscreen.patch) | FM-1 Big Screen code added |
 | Trumpagotchi 1.0.1 | Trust This Mechanism | GPL-3.0 | [adamcharleswilsonmusic-code/Trumpagotchi](https://github.com/adamcharleswilsonmusic-code/Trumpagotchi/tree/8d1dc5a7293656b8c49ea051367481f11206d378) | [trumpagotchi-1.0.1-bigscreen.fwsc](fw/trumpagotchi-1.0.1-bigscreen.fwsc) · [patch](fw/trumpagotchi-1.0.1-bigscreen.patch) | FM-1 Big Screen code added |
 | Tuna 1.2-99d50fb | delirioux | GPL-3.0 | [delirioux/tuna](https://github.com/delirioux/tuna/tree/99d50fb8645243fc88a3fbf50d3eb3a3e2e19a03) | [tuna-1.2-99d50fb-bigscreen.fwsc](fw/tuna-1.2-99d50fb-bigscreen.fwsc) · [patch](fw/tuna-1.2-99d50fb-bigscreen.patch) | FM-1 Big Screen code added |
 | U0U 0.4 | @Y_oulisse | GPL-3.0 | [youlisse/U0U](https://github.com/youlisse/U0U/tree/ab778aa64743ad4fcb4d3c554b06208c1d0fc146) | [u0u-0.4-bigscreen-squeezed.fwsc](fw/u0u-0.4-bigscreen-squeezed.fwsc) · [patch](fw/u0u-0.4-bigscreen-squeezed.patch) | FM-1 Big Screen code added; squeezed: nothing: the screen's send buffer moves to the firmware's .pool memory (RAM was short) |
