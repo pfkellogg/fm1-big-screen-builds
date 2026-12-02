@@ -1,0 +1,40 @@
+diff --git a/app/app.h b/app/app.h
+index 911d791..2b5747e 100644
+--- a/app/app.h
++++ b/app/app.h
+@@ -1,3 +1,11 @@
++/* FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's mirror turned on (fm1.toml mirror = true), its
++ * buffers smaller so it fits: the send ring and the row segments (device/mirror.c) */
++#ifndef MRQ
++#define MRQ 1536u
++#endif
++#ifndef MR_SEGW
++#define MR_SEGW 240u
++#endif
+ /* SPDX-License-Identifier: MPL-2.0
+  * Copyright (C) 2026 Charles Vestal */
+ /* AMB-1 app: the project (everything that is saved), the app's entry points and its half of the contract with
+diff --git a/app/fm1.toml b/app/fm1.toml
+index cabd597..8395495 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Shorelines' build settings (forked from AMB-1) (fm1-base's tools/build.py: ./build.sh)
+ name = "SHORELINES"            # the build's files: shorelines.fwsc, shorelines-X.Y.fwsc
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_7467"        # package identity ("SHOR" on a phone keypad): dev FM-1_746700, releases FM-1_7467XXYYZZ
+ usb_manufacturer = "Shorelines"
+ usb_product = "Shorelines FM-1"
+diff --git a/firmware.json b/firmware.json
+index d3066a6..7c79a8e 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "screen-reader"]
++    "features": ["usb-audio-in", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Forked from AMB-1 by Charles Vestal. The curlew's voice follows JIANT FM's WHSTL by Juan Jiant. Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments)."
+ }

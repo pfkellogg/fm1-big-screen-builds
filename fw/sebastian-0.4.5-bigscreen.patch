@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index d3bbd0c..a657d02 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Sebastian FM-1 — build settings (fm1-base tools/build.py)
+ name = "SEBASTIAN"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_57"            # package identity: dev FM-1_5700, releases FM-1_57XXYYZZ
+ usb_manufacturer = "Bradbury Apartments Instruments"
+ usb_product = "SEBASTIAN FM-1"
+diff --git a/firmware.json b/firmware.json
+index f220afb..d48c469 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader"]
++    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base (Charles Vestal) and felucca-bsp (Leo Kuroshita), MPL-2.0. Wordmark set in Syncopate (Apache 2.0)."
+ }

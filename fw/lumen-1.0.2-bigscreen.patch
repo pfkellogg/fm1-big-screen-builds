@@ -1,0 +1,32 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index e05d08d..2dd5f6a 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # NOCTIS build settings (fm1-base's tools/build.py: ./build.sh)
+ name = "LUMEN"                   # the build's files: lumen.fwsc, lumen-X.Y.fwsc
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_55"          # package identity: dev FM-1_5500, releases FM-1_55XXYYZZ (LUMEN's own: FM-1_48 is Del Rio's on the hub)
+ usb_manufacturer = "NOCTIS"
+ usb_product = "LUMEN FM-1"
+@@ -10,7 +11,6 @@ usb_audio_out = false          # il computer non suona attraverso l'FM-1: libera
+ backup = true                  # the scenes and the settings backed up and restored over USB (device/backup.c)
+ backup_ext = "noctis"          # the backup files: scenes.noctis
+ backup_holds = "the 16 scenes and the settings"
+-mirror = false                 # disabled to give full RAM headroom to BLE MIDI + the 32-step drum engine
+ pool_spare = 4096
+ include = ["../engine", "../engine/dsp"]   # FRASIL's engine (engine/: the sound and the brain, no FM-1)
+ o2 = ["../engine/dsp/*.c"]     # the DSP at -O2, compiled apart
+diff --git a/firmware.json b/firmware.json
+index 48f8734..57a63aa 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["bluetooth-midi", "bluetooth-midi-devices", "usb-audio-in", "velocity", "pressure", "screen-reader", "backup"]
++    "features": ["bluetooth-midi", "bluetooth-midi-devices", "usb-audio-in", "velocity", "pressure", "screen-reader", "screen-mirror", "backup"]
+   },
+   "credits": "A fork of FRASIL by Styves Goupil (github.com/styvesgoupil/frasil), built on fm1-base by Charles Vestal and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments)."
+ }
