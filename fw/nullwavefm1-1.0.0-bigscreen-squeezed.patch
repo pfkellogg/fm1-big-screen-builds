@@ -1,0 +1,38 @@
+diff --git a/app/app.h b/app/app.h
+index ea7235f..bd4e57b 100644
+--- a/app/app.h
++++ b/app/app.h
+@@ -1,3 +1,11 @@
++/* FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's mirror turned on (fm1.toml mirror = true), its
++ * buffers smaller so it fits: the send ring and the row segments (device/mirror.c) */
++#ifndef MRQ
++#define MRQ 1536u
++#endif
++#ifndef MR_SEGW
++#define MR_SEGW 240u
++#endif
+ /* SPDX-License-Identifier: MPL-2.0
+  * Copyright (C) 2026 Charles Vestal
+  * Copyright (C) 2026 nullwave contributors */
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 82d5699..aa4d89d 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,8 @@
+ # nullwave's build settings (tools/build.py)
+ name = "nullwave"              # APP_NAME is in app.h; this names the build's files
++usb_audio_out = false                # FM-1 Big Screen squeeze: room for the mirror
++usb_console = false                # FM-1 Big Screen squeeze: room for the mirror
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_248"         # package identity, its own on The Firmware Hub: dev FM-1_24800, releases FM-1_248XXYYZZ
+ usb_manufacturer = "nullwave"   # the USB names: the computer lists "FM-1" by nullwave (its MIDI device and port)
+ usb_product = "FM-1"
+@@ -16,7 +19,7 @@ words = "words.tsv"
+ ble = true                     # Bluetooth MIDI (--no-ble builds without it)
+ ble_central = true             # and the FM-1 connects to Bluetooth MIDI devices too
+ ble_stack = "own"              # fm1-base's open Bluetooth stack (bt/): no JieLi radio library
+-crash_history = true           # each stack painted at every start (device/stacks.c): SETTINGS SYSTEM 3 shows the deepest
++crash_history = false                # FM-1 Big Screen squeeze: room for the mirror
+                                # use, and a crash keeps its record in flash (the update staging area, erased by an install)
+ ble_pairing = true             # pairing and an encrypted link, the bond kept
+ companion = true               # the companion services: the saved settings as a file for a page (app.h APP_FILE_OBJS)
