@@ -1,0 +1,11 @@
+diff --git a/fm1/fm1.toml b/fm1/fm1.toml
+index 08355aa..d5b98b1 100644
+--- a/fm1/fm1.toml
++++ b/fm1/fm1.toml
+@@ -1,5 +1,6 @@
+ # Ison, a drone choir synth for the M-VAVE FM-1 (fm1-base's tools/build.py)
+ name = "ISON"                  # names the build's files
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_4766"        # package identity ("ISON" on a phone keypad): dev FM-1_476600, releases FM-1_4766XXYYZZ
+ usb_manufacturer = "Akashic Trance Machines"
+ usb_product = "ISON FM-1"

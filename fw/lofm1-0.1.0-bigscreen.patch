@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 686aee2..3c6c714 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # LoFM-1's build settings (base/tools/build.py)
+ name = "lofm"                  # APP_NAME is in app.h; this names the build's files
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_357"         # PROVISIONAL: check the hub's list for a free number before anything is released
+ usb_manufacturer = "lofm"
+ title = "LoFM-1"               # the name people see
+diff --git a/firmware.json b/firmware.json
+index aeed919..3be1a28 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "screen-reader"]
++    "features": ["usb-audio-in", "usb-audio-out", "screen-reader", "screen-mirror"]
+   },
+   "credits": "LoFM-1 is built on fm1-base by Charles Vestal and felucca-bsp, which come from Felucca by Leo Kuroshita, Hügelton Instruments. Its drums are Karoryfer Samples' Big Rusty Drums and its piano and bells are from Versilian Studios' VCSL (both CC0 1.0)."
+ }
