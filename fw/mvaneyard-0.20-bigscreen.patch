@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index b1ccfd9..4714956 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # mvane yard: custom FM-1 firmware (tools: base/tools/build.py app)
+ name = "MVANE-YARD"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_53"          # package identity: dev FM-1_5300, releases FM-1_53XXYYZZ (the hub's check, 2026-11-22:
+                                # free from 0.00 to 9.99; FM-1_17, fm1-base's template's, is inside LOOM-8's range)
+ usb_manufacturer = "mvane yard"
+diff --git a/firmware.json b/firmware.json
+index d22fa6b..1d17339 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "usb-midi-host", "second-core", "velocity", "pressure", "screen-reader", "companion"]
++    "features": ["usb-audio-in", "usb-audio-out", "usb-midi-host", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror", "companion"]
+   },
+   "credits": "Built on fm1-base (MPL-2.0) and felucca-bsp; the chord mode after Coral Flower's design (FicusFicusov); Clipper's synth vendored (GPL-3.0, by 3dSam and contributors, after SLOOP and Felucca by Leo Kuroshita)."
+ }
