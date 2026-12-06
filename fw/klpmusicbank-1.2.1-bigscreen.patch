@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 162ea26..701eebb 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # KLP Music Bank build settings (tools/build.py)
+ name = "KLPMusicBank"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ title = "KLP Music Bank"       # the name people see (firmware.json)
+ id_prefix = "FM-1_558"         # the next after Darkvave's FM-1_557, which the hub accepted
+ usb_manufacturer = "Kai Laigo Productions"
+diff --git a/firmware.json b/firmware.json
+index 7052615..ca2d542 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "companion"]
++    "features": ["usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "screen-mirror", "companion"]
+   },
+   "credits": "Built on fm1-base and felucca-bsp (MPL-2.0)."
+ }
