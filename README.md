@@ -7,7 +7,7 @@ author's own firmware, built from their published source with a small addition, 
 **Big Knobs** and **Key Lights** where the firmware allows. Pick one and see what it looks like at
 **[aikellogg.com › Big Screen FWs](https://aikellogg.com/#/make-big-screen)**.
 
-**216 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
+**217 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
 exact source (repository and commit) are in the table, and each build's `.patch` is the complete set of changes.
 These builds are not made or supported by the authors: problems with a build go to
 [this repository's issues](https://github.com/pfkellogg/fm1-big-screen-builds/issues), not to them.
@@ -111,6 +111,7 @@ resources file too: install the `.fwsc`, then send `-res.bin` with Melodee's own
 | FMEL-1 1.3 | Antonio Altea | GPL-3.0 | [AntonioAltea/fmel-1](https://github.com/AntonioAltea/fmel-1/tree/cb21b680568a1239c0705c5e6b33730241c50d97) | [fmel-1.3-bigscreen.fwsc](fw/fmel-1.3-bigscreen.fwsc) · [patch](fw/fmel-1.3-bigscreen.patch) | FM-1 Big Screen code added |
 | FMini-1 2.6.0 | Ruppert | GPL-3.0 | [ruppert/fmini-1](https://github.com/ruppert/fmini-1/tree/02f5c53b09e85c132fba01132935218a5a737cff) | [fmini-2.6.0-bigscreen-squeezed.fwsc](fw/fmini-2.6.0-bigscreen-squeezed.fwsc) · [patch](fw/fmini-2.6.0-bigscreen-squeezed.patch) | FM-1 Big Screen code added; squeezed: nothing: the screen's send buffer moves to the firmware's .pool memory (RAM was short) |
 | FMLarynx 0.4.2 | Presethead | GPL-3.0 | [ejtb76/FMLarynx](https://github.com/ejtb76/FMLarynx/tree/0a1ef67d2ec60f19e0f568473b2caa9c13b29a39) | [fmlarynx-0.4.2-bigscreen.fwsc](fw/fmlarynx-0.4.2-bigscreen.fwsc) · [patch](fw/fmlarynx-0.4.2-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
+| FNTSMG-1 0.10.3 | fantasmogenesis | GPL-3.0-only | [fantasmogenesis/fntsmg-1](https://github.com/fantasmogenesis/fntsmg-1/tree/742f1332eb43288e0796fc0c454c0947669ec02e) | [fntsmg1-0.10.3-bigscreen.fwsc](fw/fntsmg1-0.10.3-bigscreen.fwsc) · [patch](fw/fntsmg1-0.10.3-bigscreen.patch) | FM-1 Big Screen code added |
 | FuMi-1 1.1.1 | cartesive | GPL-3.0 | [cartesive/fumi-1](https://github.com/cartesive/fumi-1/tree/fc1aa4d5dfd01fd32f5d74334f39d6c0bc833e8b) | [fumi-1.1.1-bigscreen.fwsc](fw/fumi-1.1.1-bigscreen.fwsc) · [patch](fw/fumi-1.1.1-bigscreen.patch) | FM-1 Big Screen code added |
 | GABBERKIX 1.1.0 | Presethead | GPL-3.0 | [ejtb76/gabberkix](https://github.com/ejtb76/gabberkix/tree/8557faffcc10f2cc90e247938befd0997527a9bc) | [gabberkix-1.1.0-bigscreen.fwsc](fw/gabberkix-1.1.0-bigscreen.fwsc) · [patch](fw/gabberkix-1.1.0-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | GARGOYLE 0.1.9 | swtdr34mz | MPL-2.0 | [swtdr34mz-afk/GARGOYLE](https://github.com/swtdr34mz-afk/GARGOYLE/tree/a9051c52fbed1ee62ceda80d68797699dfa02753) | [gargoyle-0.1.9-bigscreen.fwsc](fw/gargoyle-0.1.9-bigscreen.fwsc) · [patch](fw/gargoyle-0.1.9-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
