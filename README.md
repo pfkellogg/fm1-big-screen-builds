@@ -7,12 +7,12 @@ author's own firmware, built from their published source with a small addition, 
 **Big Knobs** and **Key Lights** where the firmware allows. Pick one and see what it looks like at
 **[aikellogg.com › Big Screen FWs](https://aikellogg.com/#/make-big-screen)**.
 
-**217 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
+**218 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
 exact source (repository and commit) are in the table, and each build's `.patch` is the complete set of changes.
 These builds are not made or supported by the authors: problems with a build go to
 [this repository's issues](https://github.com/pfkellogg/fm1-big-screen-builds/issues), not to them.
 **Authors:** if you'd rather yours weren't here, or you'd like Big Screen in your own release, open an issue or write
-through [aikellogg.com](https://aikellogg.com) and it's done. Charles Vestal's firmwares are never built here.
+through [aikellogg.com](https://aikellogg.com) and it's done. Charles Vestal's firmwares are not built here, except AMB-1 (and X0X, which doesn't fit yet).
 
 **Firmware authors:** the best-practice guide for FM-1 Big Screen, and a free fix for yours:
 **[aikellogg.com › Fix your firmware](https://aikellogg.com/#/fix-your-firmware)**
@@ -30,6 +30,7 @@ resources file too: install the `.fwsc`, then send `-res.bin` with Melodee's own
 | AISLING 1.8 | CU_STE | GPL-3.0 | [stephencummins/fm1-aisling](https://github.com/stephencummins/fm1-aisling/tree/a4306a0e27565818103787093d7ce74781a65042) | [aisling-1.8-bigscreen.fwsc](fw/aisling-1.8-bigscreen.fwsc) · [patch](fw/aisling-1.8-bigscreen.patch) | FM-1 Big Screen code added |
 | AISLING FX-1 1.1 | CU_STE | GPL-3.0 | [stephencummins/fx1-aisling](https://github.com/stephencummins/fx1-aisling/tree/79e07e6124571a62bd78150a56b7a377d8e4cf92) | [aislingfx1-1.1-bigscreen.fwsc](fw/aislingfx1-1.1-bigscreen.fwsc) · [patch](fw/aislingfx1-1.1-bigscreen.patch) | FM-1 Big Screen code added |
 | ALTER 1.1 | Forban5929 | GPL-3.0 | [Forban5929/Alter-FM1](https://github.com/Forban5929/Alter-FM1/tree/e7d410aa9f89b22f76fdf615d6448af0e17bfbaa) | [alter-1.1-bigscreen.fwsc](fw/alter-1.1-bigscreen.fwsc) · [patch](fw/alter-1.1-bigscreen.patch) | FM-1 Big Screen code added |
+| AMB-1 1.3.3 | Charles Vestal | MPL-2.0 | [charlesvestal/fm1-amb](https://github.com/charlesvestal/fm1-amb/tree/b552bd0b62843894b737e43c90c63b323fb409ca) | [amb-1.3.3-bigscreen.fwsc](fw/amb-1.3.3-bigscreen.fwsc) · [patch](fw/amb-1.3.3-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | amb-pond 0.1.2 | superxor | MPL-2.0 | [superxor/amb-pond](https://github.com/superxor/amb-pond/tree/957fa034d9b8316ac65e433af6e4e70afcc2cf72) | [ambpond-0.1.2-bigscreen.fwsc](fw/ambpond-0.1.2-bigscreen.fwsc) · [patch](fw/ambpond-0.1.2-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | ANDROMEDA 1.8.2-an3-r9 | Polaris Sound Lab | GPL-3.0 | [drophlex/ANDROMEDAFM1](https://github.com/drophlex/ANDROMEDAFM1/tree/0db92741f12591d68cb00ef8bd55c9adf727dee8) | [andromeda-1.8.2-an3-r9-bigscreen.fwsc](fw/andromeda-1.8.2-an3-r9-bigscreen.fwsc) · [patch](fw/andromeda-1.8.2-an3-r9-bigscreen.patch) | FM-1 Big Screen code added |
 | Arctic Scream 2.1.6 | PolarPatch | GPL-3.0 | [PolarPatch/Arctic-scream-FM-1](https://github.com/PolarPatch/Arctic-scream-FM-1/tree/3e7b3e4246eaf948e08cce9579fd83ab4ccb3881) | [arctic-2.1.6-knobs-lights.fwsc](fw/arctic-2.1.6-knobs-lights.fwsc) · [patch](fw/arctic-2.1.6-knobs-lights.patch) | FM-1 Big Screen code added |
