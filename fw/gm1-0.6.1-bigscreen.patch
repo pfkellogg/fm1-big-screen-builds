@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index adf671a..6959d8d 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Parametres de construction de GM-1 (tools/build.py de fm1-base : ./build.sh)
+ name = "GM1"                   # nom des fichiers de la construction : gm1.fwsc ; APP_NAME est dans app.h
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_79"          # identite du paquet : dev FM-1_7900, versions FM-1_79XXYYZZ
+ usb_manufacturer = "GM-1"
+ usb_product = "GM-1 FM1"   # M-Flasher ne trouve pas "GM-1" : nom de repli
+diff --git a/firmware.json b/firmware.json
+index 50a1323..41996a6 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -13,7 +13,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["bluetooth-midi", "screen-reader", "backup", "resources"]
++    "features": ["bluetooth-midi", "screen-reader", "screen-mirror", "backup", "resources"]
+   },
+   "credits": "Built on fm1-base. GM sounds: Sonivox EAS (Apache-2.0), as in fm1-polly and fm1-ctl; replacement instruments from GeneralUser GS by S. Christian Collins and FluidR3_GM by Frank Wen (their own licences: THIRD-PARTY-NOTICES.md and LICENSES/)."
+ }
