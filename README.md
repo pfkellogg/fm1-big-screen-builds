@@ -7,7 +7,7 @@ author's own firmware, built from their published source with a small addition, 
 **Big Knobs** and **Key Lights** where the firmware allows. Pick one and see what it looks like at
 **[aikellogg.com › Big Screen FWs](https://aikellogg.com/#/make-big-screen)**.
 
-**227 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
+**228 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
 exact source (repository and commit) are in the table, and each build's `.patch` is the complete set of changes.
 These builds are not made or supported by the authors: problems with a build go to
 [this repository's issues](https://github.com/pfkellogg/fm1-big-screen-builds/issues), not to them.
@@ -231,6 +231,7 @@ resources file too: install the `.fwsc`, then send `-res.bin` with Melodee's own
 | SPLITMILK 1.0 | MammothCheese | GPL-3.0 | [MammothCheese/SPLITMILK](https://github.com/MammothCheese/SPLITMILK/tree/3af04684f3b692bec83e1db1fd2ebe890b6bc944) | [splitmilk-1.0-bigscreen.fwsc](fw/splitmilk-1.0-bigscreen.fwsc) · [patch](fw/splitmilk-1.0-bigscreen.patch) | FM-1 Big Screen code added |
 | Stallion 1.1 | Eberon Limited (John Gorman) | GPL-3.0 | [EberonLtd/stallion-fm1](https://github.com/EberonLtd/stallion-fm1/tree/20292d1e17546636cc0ccab847361cac5a2cbef9) | [stallion-1.1-bigscreen.fwsc](fw/stallion-1.1-bigscreen.fwsc) · [patch](fw/stallion-1.1-bigscreen.patch) | FM-1 Big Screen code added |
 | STRANGER SYNTH 0.10.1 | swtdr34mz | MPL-2.0 | [swtdr34mz-afk/STRANGER_SYNTH](https://github.com/swtdr34mz-afk/STRANGER_SYNTH/tree/e82a660312695837e565739ce559e81cb884daf4) | [strangersynth-0.10.1-bigscreen.fwsc](fw/strangersynth-0.10.1-bigscreen.fwsc) · [patch](fw/strangersynth-0.10.1-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
+| SwitchBlade 2.0 2.0 | Ollie Nicklin | GPL-3.0 | [OllieNicklinUK/switchblade](https://github.com/OllieNicklinUK/switchblade/tree/efcb562bca6e845c5825be1b1b1f8b5b5e79c648) | [switchblade20-2.0-bigscreen.fwsc](fw/switchblade20-2.0-bigscreen.fwsc) · [patch](fw/switchblade20-2.0-bigscreen.patch) | FM-1 Big Screen code added |
 | TastyWaves 1.0.1 | marksweiss | GPL-3.0 | [marksweiss/tastywaves](https://github.com/marksweiss/tastywaves/tree/15fd6986007ef51965303d7fd6410493e89c9ff4) | [tastywaves-1.0.1-bigscreen.fwsc](fw/tastywaves-1.0.1-bigscreen.fwsc) · [patch](fw/tastywaves-1.0.1-bigscreen.patch) | FM-1 Big Screen code added |
 | Tether 1.0 | utopick | MIT | [utopick/fm1-pocket](https://github.com/utopick/fm1-pocket/tree/5f725deb53826c75841db1c55775bba2a8cf6b0a) | [tether-1.0-bigscreen.fwsc](fw/tether-1.0-bigscreen.fwsc) · [patch](fw/tether-1.0-bigscreen.patch) | FM-1 Big Screen code added |
 | TOMBA-1 1.2.2 | pourover | MPL-2.0 | [pour-over/tomba-fm1](https://github.com/pour-over/tomba-fm1/tree/f1f5d3447b15ef74ad6d6eb9f7fb006133ad1aa2) | [tomba1-1.2.2-bigscreen.fwsc](fw/tomba1-1.2.2-bigscreen.fwsc) · [patch](fw/tomba1-1.2.2-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
