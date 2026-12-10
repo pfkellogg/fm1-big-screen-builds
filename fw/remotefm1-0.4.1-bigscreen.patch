@@ -1,0 +1,44 @@
+diff --git a/firmware/app.c b/firmware/app.c
+index 42cbb5b..9e6a274 100644
+--- a/firmware/app.c
++++ b/firmware/app.c
+@@ -30,3 +30,11 @@
+ #include "net/rfm_net.c"                         /* (the Wi-Fi build's sockets: on the FM-1 a unit of its own, fm1.toml net) */
+ #endif
+ #include "rfm_main.c"
++
++#ifdef APP_REDRAW
++void app_redraw(void)                                  /* (Big Screen) fm1-base's mirror: every band drawn again */
++{
++    sg_invalidate();
++    sa.poke = 1;
++}
++#endif
+diff --git a/firmware/app.h b/firmware/app.h
+index b5ae9c1..ca44b51 100644
+--- a/firmware/app.h
++++ b/firmware/app.h
+@@ -16,6 +16,8 @@
+ #define FM1B_TRS 1                       /* MIDI in on the TRS jack (fm1-base device/midi_uart.c): standalone, it plays the
+                                          * DX7 as USB and Bluetooth MIDI do; in a session it goes to the host (MIDI_IN) */
+ #endif
++#define APP_REDRAW                       /* (Big Screen) the mirror asks for the whole screen: sa_gfx.c sends every band again */
++void app_redraw(void);
+ #define APP_TOUCH                        /* the keys' velocity (fm1-base lib/touch): standalone only (sa_main.c) */
+ #define APP_USB_HOST_NAME                /* USB HOST's device by its name (plat_usb_host_name): the settings page */
+ 
+diff --git a/firmware/fm1.toml b/firmware/fm1.toml
+index 17afe9e..ebffbc1 100644
+--- a/firmware/fm1.toml
++++ b/firmware/fm1.toml
+@@ -2,7 +2,9 @@
+ # Copyright (C) 2026 RemoteFM1 contributors
+ # RemoteFM1's build settings for fm1-base's tools/build.py (run through ../build.sh: fm1-base, patched, in
+ # firmware/build/base; firmware/patches/)
+-name = "RemoteFM1"             # the build's files: build/remotefm1.fwsc, remotefm1-usb.fwsc (--no-ble)
++name = "RemoteFM1"
++mirror = true                  # (Big Screen)
++# the build's files: build/remotefm1.fwsc, remotefm1-usb.fwsc (--no-ble)
+ id_prefix = "FM-1_72"          # package identity: dev FM-1_7200, releases FM-1_72XXYYZZ (72: "r"), since 0.4.0.
+                                # 0.2 to 0.3.6 were FM-1_52 (52: "R", as RemoteFM1's SysEx 7D 52 46): QUADRO numbers
+                                # its releases FM-1_52XXYYZZ too. FIZZ is FM-1_46, CTL-1 FM-1_6, Radio FM-1_13, the

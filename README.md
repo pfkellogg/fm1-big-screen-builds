@@ -7,7 +7,7 @@ author's own firmware, built from their published source with a small addition, 
 **Big Knobs** and **Key Lights** where the firmware allows. Pick one and see what it looks like at
 **[aikellogg.com › Big Screen FWs](https://aikellogg.com/#/make-big-screen)**.
 
-**226 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
+**227 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
 exact source (repository and commit) are in the table, and each build's `.patch` is the complete set of changes.
 These builds are not made or supported by the authors: problems with a build go to
 [this repository's issues](https://github.com/pfkellogg/fm1-big-screen-builds/issues), not to them.
@@ -204,6 +204,7 @@ resources file too: install the `.fwsc`, then send `-res.bin` with Melodee's own
 | Rainbow Mode 1.1.5-rb9 | joshbartlettband-web | GPL-3.0 | [joshbartlettband-web/felucca-rainbow](https://github.com/joshbartlettband-web/felucca-rainbow/tree/28f16f85ac8f1dcd52e56cb03c1f08d249f9d23d) | [rainbow-1.1.5-rb9-bigscreen.fwsc](fw/rainbow-1.1.5-rb9-bigscreen.fwsc) · [patch](fw/rainbow-1.1.5-rb9-bigscreen.patch) | FM-1 Big Screen code added |
 | RAMBEAVER 745-hub | Trust This Mechanism | GPL-3.0 | [adamcharleswilsonmusic-code/RAMBEAVER](https://github.com/adamcharleswilsonmusic-code/RAMBEAVER/tree/7968694463475be1495727f8acfafa4776518bbd) | [rambeaver-745-hub-bigscreen.fwsc](fw/rambeaver-745-hub-bigscreen.fwsc) · [patch](fw/rambeaver-745-hub-bigscreen.patch) | FM-1 Big Screen code added |
 | RAND 1.1.0 | swtdr34mz | MPL-2.0 | [swtdr34mz-afk/RAND](https://github.com/swtdr34mz-afk/RAND/tree/54ed5d62da89abc88d75c51137362fdd684af977) | [rand-1.1.0-bigscreen.fwsc](fw/rand-1.1.0-bigscreen.fwsc) · [patch](fw/rand-1.1.0-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
+| RemoteFM1 0.4.1 | Quixotic7 | MPL-2.0 | [Quixotic7/RemoteFM1](https://github.com/Quixotic7/RemoteFM1/tree/3efabce881507f30a45de24b703dbf661beedecf) | [remotefm1-0.4.1-bigscreen.fwsc](fw/remotefm1-0.4.1-bigscreen.fwsc) · [patch](fw/remotefm1-0.4.1-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on; squeezed: Bluetooth MIDI (USB MIDI only) |
 | Rick Wright 0.16 | Arctecto | GPL-3.0 | [rodrigoalbanovfx/rick-wright](https://github.com/rodrigoalbanovfx/rick-wright/tree/b253579f0ec22b06b65249b83a01f4cccfd5a5fa) | [rickwright-0.16-bigscreen.fwsc](fw/rickwright-0.16-bigscreen.fwsc) · [patch](fw/rickwright-0.16-bigscreen.patch) | FM-1 Big Screen code added |
 | RoboSeq 0.1.2 | joakimskurk | GPL-3.0 | [joakimskurk/fm1roboseq](https://github.com/joakimskurk/fm1roboseq/tree/07b268e5efb7f33f259e6b2b3a47d430ce2a6f64) | [roboseq-0.1.2-bigscreen.fwsc](fw/roboseq-0.1.2-bigscreen.fwsc) · [patch](fw/roboseq-0.1.2-bigscreen.patch) | FM-1 Big Screen code added |
 | S1Vave 2.0.1 | Andrew GG | GPL-3.0 | [AndrewGG88/S1Vave](https://github.com/AndrewGG88/S1Vave/tree/e8370184f85b05f7c50f7e9f65cb3f6b69642d30) | [s1vave-2.0.1-bigscreen.fwsc](fw/s1vave-2.0.1-bigscreen.fwsc) · [patch](fw/s1vave-2.0.1-bigscreen.patch) | FM-1 Big Screen code added |
