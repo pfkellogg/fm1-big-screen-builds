@@ -16,15 +16,28 @@ index 4ce8163..1f5c5d1 100644
          if (FM1_KEYMAP[r][p] >= 0)
              fm1__key((uint32_t)FM1_KEYMAP[r][p], (raw >> r) & 1u);
 diff --git a/firmware/src/lcd.c b/firmware/src/lcd.c
-index c2fd0ad..a14e67e 100644
+index c2fd0ad..439a74f 100644
 --- a/firmware/src/lcd.c
 +++ b/firmware/src/lcd.c
-@@ -69,6 +69,32 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+@@ -69,6 +69,45 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
  
  static uint16_t lcd_fillbuf[240];
  
 +#if FM1_BIG_SCREEN
 +static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c);   /* fm1bs_mirror.c */
++#if FM1BS_PIC
++static volatile uint8_t fm1bs_pic;   /* the brightness by the picture (fm1bs_panel.c) */
++static uint16_t fm1bs_pic_c(uint16_t c);
++static const uint16_t *fm1bs_pic_row(const uint16_t *px, uint32_t w, uint32_t x, uint32_t y);
++#if FM1BS_FX
++static volatile uint8_t fm1bs_fx;
++static const uint16_t *fm1bs_fx_fill(uint16_t c, uint32_t x, uint32_t y, uint32_t w);
++static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px);
++#define FM1BS_FX_ON fm1bs_fx
++#else
++#define FM1BS_FX_ON 0
++#endif
++#endif
 +#endif
 +#if FM1_BIG_SCREEN
 +static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
@@ -52,7 +65,7 @@ index c2fd0ad..a14e67e 100644
  static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
  {
      uint32_t i, n, k, sw;
-@@ -90,7 +116,25 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
+@@ -90,7 +129,37 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
          lcd_data(lcd_fillbuf, k * 2u);
      }
  }
@@ -61,6 +74,18 @@ index c2fd0ad..a14e67e 100644
 +static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 +{
 +    fm1bs_lcd(x, y, w, h, 0, 0, c);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_FX
++    if (FM1BS_FX_ON && w <= 240u) {   /* the sky (FM1BS_FX): a fill becomes rows of pixels */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_fx_fill(c, x, y + r_, w));
++        return;
++    }
++#endif
++#if FM1BS_PIC
++    lcd_fill_raw(x, y, w, h, fm1bs_pic_c(c));   /* the brightness: the picture (fm1bs_panel.c) */
++    return;
++#endif
 +    lcd_fill_raw(x, y, w, h, c);
 +}
 +#endif
@@ -78,7 +103,7 @@ index c2fd0ad..a14e67e 100644
  static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
  {
      if (!w || !h)
-@@ -98,6 +142,15 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
+@@ -98,6 +167,23 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
      lcd_window(x, y, x + w - 1u, y + h - 1u);
      lcd_data(px, w * h * 2u);
  }
@@ -87,6 +112,14 @@ index c2fd0ad..a14e67e 100644
 +static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 +{
 +    fm1bs_lcd(x, y, w, h, px, w, 0);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_PIC
++    if ((fm1bs_pic < 16u || FM1BS_FX_ON) && w <= 240u) {   /* the brightness: the picture, row by row (fm1bs_panel.c) */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_pic_row(px + r_ * w, w, x, y + r_));
++        return;
++    }
++#endif
 +    lcd_blit_raw(x, y, w, h, px);
 +}
 +#endif
@@ -95,10 +128,10 @@ index c2fd0ad..a14e67e 100644
  #if BOARD_SMK37
  /* SMK-37 Pro ST7789V 240x240: the stock v016 table with a SWRESET in
 diff --git a/firmware/src/platform.c b/firmware/src/platform.c
-index 250a5b0..edb7136 100644
+index 250a5b0..9ffed4d 100644
 --- a/firmware/src/platform.c
 +++ b/firmware/src/platform.c
-@@ -29,6 +29,26 @@
+@@ -29,6 +29,27 @@
   */
  /* the panel by name: buttons (fm1_in.buttons, fm1_input_edges, fm1_led_key: bit / id), the encoders
   * (fm1_enc_take); the 27 note keys are fm1_in.notes bit 0 (F3) .. 26 (G5), LED id 14 + key */
@@ -116,6 +149,7 @@ index 250a5b0..edb7136 100644
 +#include <stdint.h>
 +#define FM1BS_HELD 1
 +static volatile uint8_t fm1bs_held_raw[16];   /* the app's presses, per column (fm1bs_mirror.c) */
++#define FM1BS_PIC 1   /* the screen's brightness, by the picture (fm1bs_panel.c) */
 +#define FM1BS_BUFFER 6144u
 +#define FM1BS_NAME "M-VSYNTH2 1.6"
 +static void fm1bs_service(void);   /* fm1bs_mirror.c */
@@ -125,7 +159,7 @@ index 250a5b0..edb7136 100644
  #ifndef BOARD_SMK37
  #define BOARD_SMK37 0                           /* 1: the M-Vave SMK-37 (tools/build.py --board smk37; hal/fm1_cc.h) */
  #endif
-@@ -102,6 +122,23 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
+@@ -102,6 +123,23 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
  #include "fm1_audio.h"
  #if !BOARD_SMK37
  #include "fm1_adc.h"                            /* (SMK: smk_input.h stands in, MASTER = K1) */
@@ -149,7 +183,7 @@ index 250a5b0..edb7136 100644
  #endif
  #include "bootguard.h"
  
-@@ -521,6 +558,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S)
+@@ -521,6 +559,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S)
  extern void isr_alnk0(void);
  
  /* ---- the main loop's duties: watchdog, USB, the installer's update request, the MASTER knob */
@@ -159,7 +193,7 @@ index 250a5b0..edb7136 100644
  static void platform_poll(void)
  {
      static int32_t knob_avg = 512 * 16;
-@@ -542,6 +582,9 @@ static void platform_poll(void)
+@@ -542,6 +583,9 @@ static void platform_poll(void)
      }
  #endif
      ota_service();
@@ -169,7 +203,7 @@ index 250a5b0..edb7136 100644
      if (usb.ota_req) {
          usb.ota_req = 0;
          if (flash_ok)
-@@ -658,3 +701,6 @@ void fm1_cstart(void)
+@@ -658,3 +702,6 @@ void fm1_cstart(void)
          platform_poll();
  }
  #endif
@@ -228,10 +262,10 @@ Entering 'third_party/oxo_synth2/third_party/vst3sdk/tutorials'
 Entering 'third_party/oxo_synth2/third_party/vst3sdk/vstgui4'
 diff --git a/firmware/src/fm1bs_mirror.c b/firmware/src/fm1bs_mirror.c
 new file mode 100644
-index 0000000..d28844b
+index 0000000..50983b1
 --- /dev/null
 +++ b/firmware/src/fm1bs_mirror.c
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,105 @@
 +/* SPDX-License-Identifier: MIT
 + * Copyright (c) 2026 Patrick F. Kellogg
 + *
@@ -278,6 +312,9 @@ index 0000000..d28844b
 +
 +/* lcd.c: a rectangle about to go to the LCD; px (byte-swapped, stride pixels a row) or, for a fill, NULL and the
 + * colour c */
++#ifndef FM1BS_RECT_MS
++#define FM1BS_RECT_MS 400u   /* longest a single rectangle may hold the screen (a firmware drawing big areas at once: more) */
++#endif
 +static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c)
 +{
 +    uint32_t r, i, start = fm1_ms;
@@ -289,7 +326,7 @@ index 0000000..d28844b
 +        h = 240u - y;
 +    for (r = 0; r < h; r++) {
 +        uint32_t t0 = fm1_ms;
-+        if (fm1_ms - start > 400u) {                   /* the host isn't keeping up: never hold the screen longer */
++        if (fm1_ms - start > FM1BS_RECT_MS) {          /* the host isn't keeping up: never hold the screen longer */
 +            fm1bs_lost = 1;
 +            return;
 +        }

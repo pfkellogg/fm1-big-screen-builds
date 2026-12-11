@@ -41,15 +41,28 @@ index 8c4536d..eb8069c 100644
          else if (usb.sx_len == 6u && usb.sysex[1] == 0x22 && usb.sysex[2] == 0x24 && usb.sysex[3] == 0x35 &&
                   usb.sysex[4] == 0x7F)
 diff --git a/firmware/src/lcd.c b/firmware/src/lcd.c
-index 1edda51..aca57e5 100644
+index 1edda51..4b89ab6 100644
 --- a/firmware/src/lcd.c
 +++ b/firmware/src/lcd.c
-@@ -66,6 +66,31 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+@@ -66,6 +66,44 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
  
  static uint16_t lcd_fillbuf[240];
  
 +#if FM1_BIG_SCREEN
 +static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c);   /* fm1bs_mirror.c */
++#if FM1BS_PIC
++static volatile uint8_t fm1bs_pic;   /* the brightness by the picture (fm1bs_panel.c) */
++static uint16_t fm1bs_pic_c(uint16_t c);
++static const uint16_t *fm1bs_pic_row(const uint16_t *px, uint32_t w, uint32_t x, uint32_t y);
++#if FM1BS_FX
++static volatile uint8_t fm1bs_fx;
++static const uint16_t *fm1bs_fx_fill(uint16_t c, uint32_t x, uint32_t y, uint32_t w);
++static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px);
++#define FM1BS_FX_ON fm1bs_fx
++#else
++#define FM1BS_FX_ON 0
++#endif
++#endif
 +#endif
 +#if FM1_BIG_SCREEN
 +static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
@@ -76,7 +89,7 @@ index 1edda51..aca57e5 100644
  static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
  {
      uint32_t i, n, k, sw = (uint16_t)((c >> 8) | (c << 8));
-@@ -86,7 +111,25 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
+@@ -86,7 +124,37 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
          lcd_data(lcd_fillbuf, k * 2u);
      }
  }
@@ -85,6 +98,18 @@ index 1edda51..aca57e5 100644
 +static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 +{
 +    fm1bs_lcd(x, y, w, h, 0, 0, c);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_FX
++    if (FM1BS_FX_ON && w <= 240u) {   /* the sky (FM1BS_FX): a fill becomes rows of pixels */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_fx_fill(c, x, y + r_, w));
++        return;
++    }
++#endif
++#if FM1BS_PIC
++    lcd_fill_raw(x, y, w, h, fm1bs_pic_c(c));   /* the brightness: the picture (fm1bs_panel.c) */
++    return;
++#endif
 +    lcd_fill_raw(x, y, w, h, c);
 +}
 +#endif
@@ -102,7 +127,7 @@ index 1edda51..aca57e5 100644
  static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
  {
      if (!w || !h)
-@@ -94,6 +137,15 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
+@@ -94,6 +162,23 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
      lcd_window(x, y, x + w - 1u, y + h - 1u);
      lcd_data(px, w * h * 2u);
  }
@@ -111,6 +136,14 @@ index 1edda51..aca57e5 100644
 +static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 +{
 +    fm1bs_lcd(x, y, w, h, px, w, 0);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_PIC
++    if ((fm1bs_pic < 16u || FM1BS_FX_ON) && w <= 240u) {   /* the brightness: the picture, row by row (fm1bs_panel.c) */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_pic_row(px + r_ * w, w, x, y + r_));
++        return;
++    }
++#endif
 +    lcd_blit_raw(x, y, w, h, px);
 +}
 +#endif
@@ -133,13 +166,13 @@ index 486651e..2177019 100644
              usb.ota_req = 0;
              panic_req = (1u << NTRK) - 1u;               /* every track (bit per track) */
 diff --git a/firmware/src/midimania.c b/firmware/src/midimania.c
-index e4e7f55..0e67044 100644
+index e4e7f55..588e2bb 100644
 --- a/firmware/src/midimania.c
 +++ b/firmware/src/midimania.c
-@@ -60,6 +60,26 @@
- #define OTA_CHIP_ID 1           /* ota.c answers the installer's "which flash chip" (project.c ota_chip_id) */
- 
- /* ------------------------------------------------------------- HAL --- */
+@@ -7,6 +7,27 @@
+ /* build.py: FELUCCA_<NAME>=0 / 1 in the environment overrides these. Elsewhere: MM_SLICE, MM_FM4
+  * (core.h: the SLICE engine, the DIGITAL engine), MM_ICONS (icons.c, the parameter icons; on by default),
+  * MM_OTA_RAMONLY (ota.c). */
 +/* FM-1 Big Screen (unofficial build, aikellogg.com): the screen over USB SysEx to FM-1 Big Screen */
 +#include <stdint.h>
 +#ifndef FM1_BIG_SCREEN
@@ -154,16 +187,17 @@ index e4e7f55..0e67044 100644
 +#include <stdint.h>
 +#define FM1BS_HELD 1
 +static volatile uint8_t fm1bs_held_raw[16];   /* the app's presses, per column (fm1bs_mirror.c) */
++#define FM1BS_PIC 1   /* the screen's brightness, by the picture (fm1bs_panel.c) */
 +#define FM1BS_BUFFER 6144u
 +#define FM1BS_NAME "FM-1 MIDI-MANIA 0.9.4"
 +static void fm1bs_service(void);   /* fm1bs_mirror.c */
 +static void fm1bs_redraw(void);   /* the whole screen again: at the end of this file */
 +static int32_t fm1bs_master = -1, fm1bs_master_pot = -1;   /* Big Knobs' MASTER (fm1bs_panel.c) */
 +#endif
- #include <stdint.h>
- #include "fm1_time.h"
- #include "fm1_sys.h"
-@@ -78,6 +98,23 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }
+ #ifndef MM_FLASH
+ #define MM_FLASH 1          /* flash driver + storage.c: settings, projects, user presets */
+ #endif
+@@ -78,6 +99,23 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }
  #include "fm1_timer.h"
  #include "fm1_audio.h"
  #include "fm1_adc.h"
@@ -187,7 +221,7 @@ index e4e7f55..0e67044 100644
  #include "fm1_lcd_hw.h"
  #include "mm_tables.h"      /* generated by build.py (tools/gen_tables.py) */
  
-@@ -134,4 +171,10 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }
+@@ -134,4 +172,10 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }
  #endif
  #include "keytouch.c"           /* 1.8 AFTERTOUCH: the keys' pressure (MPL-2.0, from fm1-base) */
  #include "master.c"              /* the MASTER pot (#137: read before the audio starts) */
@@ -200,10 +234,10 @@ index e4e7f55..0e67044 100644
 +#endif
 diff --git a/firmware/src/fm1bs_mirror.c b/firmware/src/fm1bs_mirror.c
 new file mode 100644
-index 0000000..324d583
+index 0000000..50983b1
 --- /dev/null
 +++ b/firmware/src/fm1bs_mirror.c
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,105 @@
 +/* SPDX-License-Identifier: MIT
 + * Copyright (c) 2026 Patrick F. Kellogg
 + *
@@ -225,6 +259,9 @@ index 0000000..324d583
 + *   the firmware has them (FM1BS_GLOW), the softer glows the same way (dim, breathing, mid-level LEDs that aren't fully
 + *   lit). When they change, at most every 20 ms, and once a second.
 + */
++#ifndef FM1BS_SOUND
++#define FM1BS_SOUND FM1BS_NAME                   /* a firmware with no sound name for us: its own name */
++#endif
 +#ifndef FM1BS_BUFFER
 +#define FM1BS_BUFFER 6144u
 +#endif
@@ -247,6 +284,9 @@ index 0000000..324d583
 +
 +/* lcd.c: a rectangle about to go to the LCD; px (byte-swapped, stride pixels a row) or, for a fill, NULL and the
 + * colour c */
++#ifndef FM1BS_RECT_MS
++#define FM1BS_RECT_MS 400u   /* longest a single rectangle may hold the screen (a firmware drawing big areas at once: more) */
++#endif
 +static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c)
 +{
 +    uint32_t r, i, start = fm1_ms;
@@ -258,7 +298,7 @@ index 0000000..324d583
 +        h = 240u - y;
 +    for (r = 0; r < h; r++) {
 +        uint32_t t0 = fm1_ms;
-+        if (fm1_ms - start > 400u) {                   /* the host isn't keeping up: never hold the screen longer */
++        if (fm1_ms - start > FM1BS_RECT_MS) {          /* the host isn't keeping up: never hold the screen longer */
 +            fm1bs_lost = 1;
 +            return;
 +        }
@@ -292,7 +332,9 @@ index 0000000..324d583
 +    sm_poll(fm1_ms, fm1bs_wire_send);
 +    if (fm1_ms - named_at >= 100u) {
 +        named_at = fm1_ms;
-+        sm_name(FM1BS_NAME, fm1_ms, fm1bs_wire_send);
++#ifndef FM1BS_NO_NAME
++        sm_name(FM1BS_SOUND, fm1_ms, fm1bs_wire_send);   /* the sound playing (or the firmware's name) */
++#endif
 +    }
 +    fm1bs_panel_service();
 +    if (sm_take_full_request() || (fm1bs_lost && sm_on() && fm1_ms - fm1bs_full_at >= 500u)) {
@@ -303,10 +345,10 @@ index 0000000..324d583
 +}
 diff --git a/firmware/src/screen_mirror.c b/firmware/src/screen_mirror.c
 new file mode 100644
-index 0000000..50efb9d
+index 0000000..c511b99
 --- /dev/null
 +++ b/firmware/src/screen_mirror.c
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,137 @@
 +/* SPDX-License-Identifier: MIT
 + * Copyright (c) 2026 Patrick F. Kellogg
 + *
@@ -326,7 +368,10 @@ index 0000000..50efb9d
 +#define SM_TIMEOUT 3000u
 +
 +/* (sm_ prefixed: a firmware built as one compilation unit, like ChoralRoot, may have its own "buffer", "length"...) */
-+static uint8_t sm_buffer[SM_BUFFER];
++#ifndef SM_SECTION
++#define SM_SECTION /* a firmware short of RAM can place the buffer elsewhere (its .pool: Melodee's, as its first Big Screen) */
++#endif
++static uint8_t sm_buffer[SM_BUFFER] SM_SECTION;
 +static unsigned sm_length, sm_sent, sm_live, sm_hello, sm_full;
 +static uint32_t sm_heard;
 +static unsigned sm_name_hello, sm_name_live, sm_name_due;

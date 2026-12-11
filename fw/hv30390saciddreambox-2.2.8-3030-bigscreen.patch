@@ -16,15 +16,28 @@ index 6ae274b..108973d 100644
          if (FM1_KEYMAP[r][p] >= 0)
              fm1__key((uint32_t)FM1_KEYMAP[r][p], (raw >> r) & 1u);
 diff --git a/fm1/firmware/src/lcd.c b/fm1/firmware/src/lcd.c
-index 864a0cd..d3bf55e 100644
+index 864a0cd..6523833 100644
 --- a/fm1/firmware/src/lcd.c
 +++ b/fm1/firmware/src/lcd.c
-@@ -69,6 +69,35 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+@@ -69,6 +69,48 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
  
  static uint16_t lcd_fillbuf[240];
  
 +#if FM1_BIG_SCREEN
 +static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c);   /* fm1bs_mirror.c */
++#if FM1BS_PIC
++static volatile uint8_t fm1bs_pic;   /* the brightness by the picture (fm1bs_panel.c) */
++static uint16_t fm1bs_pic_c(uint16_t c);
++static const uint16_t *fm1bs_pic_row(const uint16_t *px, uint32_t w, uint32_t x, uint32_t y);
++#if FM1BS_FX
++static volatile uint8_t fm1bs_fx;
++static const uint16_t *fm1bs_fx_fill(uint16_t c, uint32_t x, uint32_t y, uint32_t w);
++static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px);
++#define FM1BS_FX_ON fm1bs_fx
++#else
++#define FM1BS_FX_ON 0
++#endif
++#endif
 +#endif
 +#if FM1_BIG_SCREEN
 +static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
@@ -55,7 +68,7 @@ index 864a0cd..d3bf55e 100644
  static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
  {
      uint32_t i, n, k, sw;
-@@ -93,7 +122,28 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
+@@ -93,7 +135,40 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
          lcd_data(lcd_fillbuf, k * 2u);
      }
  }
@@ -64,11 +77,23 @@ index 864a0cd..d3bf55e 100644
 +static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 +{
 +    fm1bs_lcd(x, y, w, h, 0, 0, c);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_FX
++    if (FM1BS_FX_ON && w <= 240u) {   /* the sky (FM1BS_FX): a fill becomes rows of pixels */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_fx_fill(c, x, y + r_, w));
++        return;
++    }
++#endif
++#if FM1BS_PIC
++    lcd_fill_raw(x, y, w, h, fm1bs_pic_c(c));   /* the brightness: the picture (fm1bs_panel.c) */
++    return;
++#endif
 +    lcd_fill_raw(x, y, w, h, c);
 +}
 +#endif
- 
 +
+ 
 +#if FM1_BIG_SCREEN
 +static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 +{
@@ -84,7 +109,7 @@ index 864a0cd..d3bf55e 100644
  static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
  {
      if (!w || !h)
-@@ -104,6 +154,15 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
+@@ -104,6 +179,23 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
      lcd_window(x, y, x + w - 1u, y + h - 1u);
      lcd_data(px, w * h * 2u);
  }
@@ -93,6 +118,14 @@ index 864a0cd..d3bf55e 100644
 +static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 +{
 +    fm1bs_lcd(x, y, w, h, px, w, 0);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_PIC
++    if ((fm1bs_pic < 16u || FM1BS_FX_ON) && w <= 240u) {   /* the brightness: the picture, row by row (fm1bs_panel.c) */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_pic_row(px + r_ * w, w, x, y + r_));
++        return;
++    }
++#endif
 +    lcd_blit_raw(x, y, w, h, px);
 +}
 +#endif
@@ -101,10 +134,10 @@ index 864a0cd..d3bf55e 100644
  #if BOARD_SMK37
  /* SMK-37 Pro ST7789V 240x240: the stock v016 table with a SWRESET in
 diff --git a/fm1/firmware/src/platform.c b/fm1/firmware/src/platform.c
-index ad7fe45..71a5f46 100644
+index ad7fe45..8dfcf29 100644
 --- a/fm1/firmware/src/platform.c
 +++ b/fm1/firmware/src/platform.c
-@@ -23,6 +23,26 @@
+@@ -23,6 +23,27 @@
   */
  /* the panel by name: buttons (fm1_in.buttons, fm1_input_edges, fm1_led_key: bit / id), the encoders
   * (fm1_enc_take); the 27 note keys are fm1_in.notes bit 0 (F3) .. 26 (G5), LED id 14 + key */
@@ -122,6 +155,7 @@ index ad7fe45..71a5f46 100644
 +#include <stdint.h>
 +#define FM1BS_HELD 1
 +static volatile uint8_t fm1bs_held_raw[16];   /* the app's presses, per column (fm1bs_mirror.c) */
++#define FM1BS_PIC 1   /* the screen's brightness, by the picture (fm1bs_panel.c) */
 +#define FM1BS_BUFFER 6144u
 +#define FM1BS_NAME "HV-303 90S ACID DREAM BOX 2.2.8-3030"
 +static void fm1bs_service(void);   /* fm1bs_mirror.c */
@@ -131,7 +165,7 @@ index ad7fe45..71a5f46 100644
  #ifndef BOARD_SMK37
  #define BOARD_SMK37 0                           /* 1: the M-Vave SMK-37 (tools/build.py --board smk37; hal/fm1_cc.h) */
  #endif
-@@ -74,6 +94,23 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
+@@ -74,6 +95,23 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
  #include "fm1_audio.h"
  #if !BOARD_SMK37
  #include "fm1_adc.h"                            /* (SMK: smk_input.h stands in, MASTER = K1) */
@@ -155,7 +189,7 @@ index ad7fe45..71a5f46 100644
  #endif
  #include "bootguard.h"
  
-@@ -466,6 +503,9 @@ static int smk_audio_snap_playing_q15(int16_t *dst, int n)
+@@ -466,6 +504,9 @@ static int smk_audio_snap_playing_q15(int16_t *dst, int n)
  #endif
  
  /* ---- the main loop's duties: watchdog, USB, the installer's update request, the MASTER knob */
@@ -165,7 +199,7 @@ index ad7fe45..71a5f46 100644
  static void platform_poll(void)
  {
      static int32_t knob_avg = 512 * 16;
-@@ -473,6 +513,9 @@ static void platform_poll(void)
+@@ -473,6 +514,9 @@ static void platform_poll(void)
      fm1_wdt_feed();
      usb_retry(fm1_ms);
      ota_service();
@@ -175,7 +209,7 @@ index ad7fe45..71a5f46 100644
      if (usb.ota_req) {
          usb.ota_req = 0;
          tbm_off();                              /* v1.3: no screen mirror during an update */
-@@ -579,3 +622,6 @@ void fm1_cstart(void)
+@@ -579,3 +623,6 @@ void fm1_cstart(void)
          platform_poll();
  }
  #endif

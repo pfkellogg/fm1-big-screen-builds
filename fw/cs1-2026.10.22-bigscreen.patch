@@ -29,15 +29,28 @@ index 111e539..bc8dce3 100644
      if (n == 0u) {
          uint32_t np = (fm1_an.probe & 1u) + ((fm1_an.probe >> 1) & 1u) + ((fm1_an.probe >> 2) & 1u);
 diff --git a/firmware/src/lcd.c b/firmware/src/lcd.c
-index a337a3c..66d59ef 100644
+index a337a3c..2c032cc 100644
 --- a/firmware/src/lcd.c
 +++ b/firmware/src/lcd.c
-@@ -65,6 +65,31 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+@@ -65,6 +65,44 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
  
  static uint16_t lcd_fillbuf[240];
  
 +#if FM1_BIG_SCREEN
 +static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c);   /* fm1bs_mirror.c */
++#if FM1BS_PIC
++static volatile uint8_t fm1bs_pic;   /* the brightness by the picture (fm1bs_panel.c) */
++static uint16_t fm1bs_pic_c(uint16_t c);
++static const uint16_t *fm1bs_pic_row(const uint16_t *px, uint32_t w, uint32_t x, uint32_t y);
++#if FM1BS_FX
++static volatile uint8_t fm1bs_fx;
++static const uint16_t *fm1bs_fx_fill(uint16_t c, uint32_t x, uint32_t y, uint32_t w);
++static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px);
++#define FM1BS_FX_ON fm1bs_fx
++#else
++#define FM1BS_FX_ON 0
++#endif
++#endif
 +#endif
 +#if FM1_BIG_SCREEN
 +static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
@@ -64,7 +77,7 @@ index a337a3c..66d59ef 100644
  static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
  {
      uint32_t i, n, k, sw = (uint16_t)((c >> 8) | (c << 8));
-@@ -85,7 +110,25 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
+@@ -85,7 +123,37 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
          lcd_data(lcd_fillbuf, k * 2u);
      }
  }
@@ -73,6 +86,18 @@ index a337a3c..66d59ef 100644
 +static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 +{
 +    fm1bs_lcd(x, y, w, h, 0, 0, c);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_FX
++    if (FM1BS_FX_ON && w <= 240u) {   /* the sky (FM1BS_FX): a fill becomes rows of pixels */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_fx_fill(c, x, y + r_, w));
++        return;
++    }
++#endif
++#if FM1BS_PIC
++    lcd_fill_raw(x, y, w, h, fm1bs_pic_c(c));   /* the brightness: the picture (fm1bs_panel.c) */
++    return;
++#endif
 +    lcd_fill_raw(x, y, w, h, c);
 +}
 +#endif
@@ -90,7 +115,7 @@ index a337a3c..66d59ef 100644
  static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
  {
      if (!w || !h)
-@@ -93,6 +136,15 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
+@@ -93,6 +161,23 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
      lcd_window(x, y, x + w - 1u, y + h - 1u);
      lcd_data(px, w * h * 2u);
  }
@@ -99,6 +124,14 @@ index a337a3c..66d59ef 100644
 +static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 +{
 +    fm1bs_lcd(x, y, w, h, px, w, 0);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_PIC
++    if ((fm1bs_pic < 16u || FM1BS_FX_ON) && w <= 240u) {   /* the brightness: the picture, row by row (fm1bs_panel.c) */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_pic_row(px + r_ * w, w, x, y + r_));
++        return;
++    }
++#endif
 +    lcd_blit_raw(x, y, w, h, px);
 +}
 +#endif
@@ -107,10 +140,10 @@ index a337a3c..66d59ef 100644
  /* ST7789V init: reset, then 16-bit colour, scan direction and IPS inversion;
   * voltage and gamma stay at the defaults. Format: cmd, n, n data bytes;
 diff --git a/firmware/src/platform.c b/firmware/src/platform.c
-index 44dfcec..8dfc7f8 100644
+index 44dfcec..6ff825a 100644
 --- a/firmware/src/platform.c
 +++ b/firmware/src/platform.c
-@@ -27,6 +27,25 @@
+@@ -27,6 +27,26 @@
  enum { BTN_OCT_DOWN = 0, BTN_OCT_UP = 1, BTN_FX = 2, BTN_SEL = 3, BTN_ENV = 4, BTN_LFO = 5, BTN_EDIT = 6,
         BTN_GLO = 7, BTN_HOME = 8, BTN_SAVE = 9, BTN_ARP = 10, BTN_SEQ = 11, BTN_PLAY = 12, BTN_REC = 13 };
  enum { ENC_SELECT = 0, ENC_ALGORITHM = 1, ENC_KNOB1 = 2, ENC_KNOB2 = 3, ENC_KNOB3 = 4, ENC_KNOB4 = 5, ENC_PRESETS = 6 };
@@ -127,6 +160,7 @@ index 44dfcec..8dfc7f8 100644
 +#include <stdint.h>
 +#define FM1BS_HELD 1
 +static volatile uint8_t fm1bs_held_raw[16];   /* the app's presses, per column (fm1bs_mirror.c) */
++#define FM1BS_PIC 1   /* the screen's brightness, by the picture (fm1bs_panel.c) */
 +#define FM1BS_BUFFER 6144u
 +#define FM1BS_NAME "CS-1 2026.10.22"
 +static void fm1bs_service(void);   /* fm1bs_mirror.c */
@@ -136,7 +170,7 @@ index 44dfcec..8dfc7f8 100644
  #define KEY_LED(k) (14u + (k))
  
  #ifndef DINGHY_DUAL_CORE
-@@ -88,6 +107,23 @@ static int keys_sense_live(void) { return fm1_an.con != 0u; }
+@@ -88,6 +108,23 @@ static int keys_sense_live(void) { return fm1_an.con != 0u; }
  #include "fm1_lcd_hw.h"
  #include "fm1_audio.h"
  #include "fm1_adc.h"
@@ -160,7 +194,7 @@ index 44dfcec..8dfc7f8 100644
  #include "fm1_uart.h"
  #include "bootguard.h"
  
-@@ -350,6 +386,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S)
+@@ -350,6 +387,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S)
  extern void isr_alnk0(void);
  
  /* ---- the main loop's duties: watchdog, USB, the installer's update request, the MASTER knob */
@@ -170,7 +204,7 @@ index 44dfcec..8dfc7f8 100644
  static void platform_poll(void)
  {
      static int32_t knob_avg = 512 * 16;
-@@ -357,6 +396,9 @@ static void platform_poll(void)
+@@ -357,6 +397,9 @@ static void platform_poll(void)
      fm1_wdt_feed();
      usb_retry(fm1_ms);
      ota_service();
@@ -180,7 +214,7 @@ index 44dfcec..8dfc7f8 100644
      if (usb.ota_req) {
          usb.ota_req = 0;
          if (flash_ok && ota_session()) {        /* returns only if nothing was committed: the reason stays up 3 s */
-@@ -458,3 +500,6 @@ void fm1_cstart(void)
+@@ -458,3 +501,6 @@ void fm1_cstart(void)
      }
  }
  #endif
@@ -237,7 +271,7 @@ index 67d8702..c8446c3 100644
          else if (usb.sx_len == 6u && usb.sysex[1] == 0x22 && usb.sysex[2] == 0x24 && usb.sysex[3] == 0x35 &&
                   usb.sysex[4] == 0x7F)
 diff --git a/web/site/firmware/cs1.fwsc b/web/site/firmware/cs1.fwsc
-index f22f1bf..ed9e9a6 100644
+index f22f1bf..b123c2e 100644
 Binary files a/web/site/firmware/cs1.fwsc and b/web/site/firmware/cs1.fwsc differ
 diff --git a/firmware/src/fm1bs_mirror.c b/firmware/src/fm1bs_mirror.c
 new file mode 100644

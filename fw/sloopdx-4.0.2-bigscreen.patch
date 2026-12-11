@@ -16,10 +16,10 @@ index fd7c146..bdcc1db 100644
          if (FM1_KEYMAP[r][p] >= 0)
              fm1__key((uint32_t)FM1_KEYMAP[r][p], (raw >> r) & 1u);
 diff --git a/firmware/src/felucca.c b/firmware/src/felucca.c
-index 6529b29..c26c0a8 100644
+index 6529b29..a4b8f76 100644
 --- a/firmware/src/felucca.c
 +++ b/firmware/src/felucca.c
-@@ -1,6 +1,26 @@
+@@ -1,6 +1,27 @@
  /* SPDX-License-Identifier: GPL-3.0-only
   * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
  /* sloopDX (an FM synth on SLOOP, based on FELUCCA): one compilation unit (the HAL is header-only). Order matters. */
@@ -37,6 +37,7 @@ index 6529b29..c26c0a8 100644
 +#include <stdint.h>
 +#define FM1BS_HELD 1
 +static volatile uint8_t fm1bs_held_raw[16];   /* the app's presses, per column (fm1bs_mirror.c) */
++#define FM1BS_PIC 1   /* the screen's brightness, by the picture (fm1bs_panel.c) */
 +#define FM1BS_BUFFER 6144u
 +#define FM1BS_NAME "SLOOPDX 4.0.2"
 +static void fm1bs_service(void);   /* fm1bs_mirror.c */
@@ -46,7 +47,7 @@ index 6529b29..c26c0a8 100644
  #include <stdint.h>
  #include "fm1_time.h"
  #include "fm1_sys.h"
-@@ -10,6 +30,23 @@
+@@ -10,6 +31,23 @@
  #include "fm1_timer.h"
  #include "fm1_audio.h"
  #include "fm1_adc.h"
@@ -70,7 +71,7 @@ index 6529b29..c26c0a8 100644
  #include "fm1_lcd_hw.h"
  #include "fm1_cpu1.h"      /* the second core (X0X): started in main.c, used by the render later */
  #include "felucca_tables.h"
-@@ -196,7 +233,13 @@ static void ota_commit(const uint8_t *parm)
+@@ -196,7 +234,13 @@ static void ota_commit(const uint8_t *parm)
  #include "console.c"
  #endif
  #if FELUCCA_OTA
@@ -85,15 +86,28 @@ index 6529b29..c26c0a8 100644
 +static void fm1bs_redraw(void) { ui.force = 1; }   /* FM-1 Big Screen: a new viewer gets the whole screen */
 +#endif
 diff --git a/firmware/src/lcd.c b/firmware/src/lcd.c
-index 1318111..d2702b2 100644
+index 1318111..b3c6327 100644
 --- a/firmware/src/lcd.c
 +++ b/firmware/src/lcd.c
-@@ -65,6 +65,31 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+@@ -65,6 +65,44 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
  
  static uint16_t lcd_fillbuf[240];
  
 +#if FM1_BIG_SCREEN
 +static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c);   /* fm1bs_mirror.c */
++#if FM1BS_PIC
++static volatile uint8_t fm1bs_pic;   /* the brightness by the picture (fm1bs_panel.c) */
++static uint16_t fm1bs_pic_c(uint16_t c);
++static const uint16_t *fm1bs_pic_row(const uint16_t *px, uint32_t w, uint32_t x, uint32_t y);
++#if FM1BS_FX
++static volatile uint8_t fm1bs_fx;
++static const uint16_t *fm1bs_fx_fill(uint16_t c, uint32_t x, uint32_t y, uint32_t w);
++static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px);
++#define FM1BS_FX_ON fm1bs_fx
++#else
++#define FM1BS_FX_ON 0
++#endif
++#endif
 +#endif
 +#if FM1_BIG_SCREEN
 +static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
@@ -120,7 +134,7 @@ index 1318111..d2702b2 100644
  static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
  {
      uint32_t i, n, k, sw = (uint16_t)((c >> 8) | (c << 8));
-@@ -85,7 +110,25 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
+@@ -85,7 +123,37 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
          lcd_data(lcd_fillbuf, k * 2u);
      }
  }
@@ -129,6 +143,18 @@ index 1318111..d2702b2 100644
 +static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 +{
 +    fm1bs_lcd(x, y, w, h, 0, 0, c);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_FX
++    if (FM1BS_FX_ON && w <= 240u) {   /* the sky (FM1BS_FX): a fill becomes rows of pixels */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_fx_fill(c, x, y + r_, w));
++        return;
++    }
++#endif
++#if FM1BS_PIC
++    lcd_fill_raw(x, y, w, h, fm1bs_pic_c(c));   /* the brightness: the picture (fm1bs_panel.c) */
++    return;
++#endif
 +    lcd_fill_raw(x, y, w, h, c);
 +}
 +#endif
@@ -146,7 +172,7 @@ index 1318111..d2702b2 100644
  static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
  {
      if (!w || !h)
-@@ -93,6 +136,15 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
+@@ -93,6 +161,23 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
      lcd_window(x, y, x + w - 1u, y + h - 1u);
      lcd_data(px, w * h * 2u);
  }
@@ -155,6 +181,14 @@ index 1318111..d2702b2 100644
 +static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 +{
 +    fm1bs_lcd(x, y, w, h, px, w, 0);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_PIC
++    if ((fm1bs_pic < 16u || FM1BS_FX_ON) && w <= 240u) {   /* the brightness: the picture, row by row (fm1bs_panel.c) */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_pic_row(px + r_ * w, w, x, y + r_));
++        return;
++    }
++#endif
 +    lcd_blit_raw(x, y, w, h, px);
 +}
 +#endif
@@ -227,10 +261,10 @@ index 4f81927..a791c31 100644
                   usb.sysex[4] == 0x7F)
 diff --git a/firmware/src/fm1bs_mirror.c b/firmware/src/fm1bs_mirror.c
 new file mode 100644
-index 0000000..d28844b
+index 0000000..50983b1
 --- /dev/null
 +++ b/firmware/src/fm1bs_mirror.c
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,105 @@
 +/* SPDX-License-Identifier: MIT
 + * Copyright (c) 2026 Patrick F. Kellogg
 + *
@@ -277,6 +311,9 @@ index 0000000..d28844b
 +
 +/* lcd.c: a rectangle about to go to the LCD; px (byte-swapped, stride pixels a row) or, for a fill, NULL and the
 + * colour c */
++#ifndef FM1BS_RECT_MS
++#define FM1BS_RECT_MS 400u   /* longest a single rectangle may hold the screen (a firmware drawing big areas at once: more) */
++#endif
 +static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c)
 +{
 +    uint32_t r, i, start = fm1_ms;
@@ -288,7 +325,7 @@ index 0000000..d28844b
 +        h = 240u - y;
 +    for (r = 0; r < h; r++) {
 +        uint32_t t0 = fm1_ms;
-+        if (fm1_ms - start > 400u) {                   /* the host isn't keeping up: never hold the screen longer */
++        if (fm1_ms - start > FM1BS_RECT_MS) {          /* the host isn't keeping up: never hold the screen longer */
 +            fm1bs_lost = 1;
 +            return;
 +        }
