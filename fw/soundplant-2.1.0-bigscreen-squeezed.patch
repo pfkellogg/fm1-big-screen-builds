@@ -1,0 +1,65 @@
+diff --git a/app/app.h b/app/app.h
+index 6f444b7..d52e947 100644
+--- a/app/app.h
++++ b/app/app.h
+@@ -1,3 +1,11 @@
++/* FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's mirror turned on (fm1.toml mirror = true), its
++ * buffers smaller so it fits: the send ring and the row segments (device/mirror.c) */
++#ifndef MRQ
++#define MRQ 1536u
++#endif
++#ifndef MR_SEGW
++#define MR_SEGW 240u
++#endif
+ /* SPDX-License-Identifier: MPL-2.0 */
+ /* SoundPlant: the project (everything that is saved), the app's entry points and its half of the contract with fm1-base
+  * (base/device/unity.c, base/host/plat_host.c). Included first by fm1-base's unity build and by its simulator. */
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 265d2e1..9be5b41 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,7 @@
+ # SoundPlant's build settings (fm1-base's tools/build.py: ./build.sh)
+ name = "soundplant"            # the build's files: soundplant.fwsc, soundplant-X.Y.fwsc, soundplant_host (APP_NAME, SoundPlant, is in app.h)
++usb_console = false                # FM-1 Big Screen squeeze: room for the mirror
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_57"          # package identity: dev FM-1_5700, releases FM-1_57XXYYZZ (unique on The Firmware Hub)
+ usb_manufacturer = "SoundPlant"
+ usb_product = "SoundPlant FM-1"
+@@ -13,13 +15,12 @@ bt_audio = true
+ usb_audio_in = true            # the master output recordable over USB (Setup's USB AUDIO: follows the knob, or full)
+ usb_audio_first = true         # the audio streaming interface listed first (macOS shows the audio device: felucca-bsp #10)
+ usb_audio_out = false
+-usb_audio_channels = 10        # the master on 1 and 2, tracks 1..8 on 3..10 (each at its level, before its pan: engine.c TRK_TAP); 44.1 kHz
++usb_audio_channels = 2                # FM-1 Big Screen squeeze: room for the mirror
+ usb_host = false               # the USB port as a MIDI host (Setup's USB PORT; 0.10 to 0.18): off since 0.19, its 3.8 KB of flash for the engines
+ app_end = 0x9F000              # the app area to 0x9F000 (+32 KB over 0x97000 -> 630,716 B app slot, ~35 KB free flash):
+                                # shifts the 80 KB project pool to 0x9F000..0xB2FFF, the 124 KB res.bin to 0xB3000..0xD1FFF,
+                                # and trims the user sample bank from 164 KB to 132 KB (0xD2000..0xDBFFF + PLAT_XDATA1)
+ app_clear_end = 0xB3000        # erase [0x9F000, 0xB3000) when installing over a smaller app slot so the pooled store starts clean
+-mirror = false                 # the screen and the panel on a computer over USB: off since 0.19, its RAM (~7.8 KB) for tulle's grains
+                                # and the strings' ensemble. A development build with it, without Bluetooth (room enough):
+                                # FM1B_MIRROR=1 ./build.sh --no-ble (build/soundplant-usb.fwsc)
+ backup = true                  # projects and presets over USB (base/tools/fm1_backup.py); the page adds the samples (app/web/backup/extras.js)
+@@ -42,7 +43,7 @@ stack_bounds = ["action_run=2"]  # (ui.c: A_CLEAR runs A_CLEAR_NOTES / LOCKS / B
+ toolchain = "open"             # the open pi32v2 LLVM (github.com/jvitkauskas/pi32v2-llvm, ~/.pi32v2-llvm/current;
+                                # fm1-base build.py): on the FM-1 the techno song 6 % less load than JieLi's and the image
+                                # 18 KB smaller (2026-11-26); a soak before a release
+-crash_history = true           # (the stacks painted at the start: perf_read.py --stacks reads their room; the crash records kept in flash)
++crash_history = false                # FM-1 Big Screen squeeze: room for the mirror
+ cpu2_stack = 4096              # its job stack (2,816 by default): tulle's grains read a block at a time (2026-11-23: a fault on it)
+ # the DSP and the sequencer at -O2, apart (as SoundPlant's own build had them); bench.c: the profiler, empty unless XY_BENCH=1
+ o2 = ["dsp/synth.c", "dsp/drumline.c", "dsp/digisophie.c", "dsp/sample.c", "dsp/fx.c", "dsp/efx.c", "dsp/d909.c", "dsp/bench.c", "seq/pattern.c", "seq/seq.c"]
+diff --git a/firmware.json b/firmware.json
+index c3fc98a..0e9cf61 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["bluetooth-midi", "bluetooth-midi-devices", "bluetooth-audio", "usb-audio-in", "second-core", "screen-reader", "backup", "resources"]
++    "features": ["bluetooth-midi", "bluetooth-midi-devices", "bluetooth-audio", "usb-audio-in", "second-core", "screen-reader", "screen-mirror", "backup", "resources"]
+   },
+   "credits": "Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments). Knit's unison (the supersaw): after NuSaw (MIT). Tartan: Chordism (schwung-chordism, MIT). Cane and voile: Mutable Instruments Braids by Emilie Gillet (MIT). Acid: X0X's 303, from Open303 by Robin Schmidt (MIT), with jc303's Devilfish ranges by midilab and dm-Rat's RAT drive by Dave Mollen (GPL-3.0). Reverb: the plate after 9W9 by athousanddetails (with permission), the PlayStation modes PSXVerb (MIT). The 909 kick, snare and clap: renders of 9W9 by athousanddetails (with permission); the 909 models: 9W9's circuits (GPL-3.0); the hat and the 909 cymbals: ER-99's samples by Matthew Cieplak, through 9W9 (GPL-3.0). The x drums: after MACHINEDRUM by Omodaka9375 (MIT); sophie: Sophie by Matt Estela (MIT); clang: digisophie (MIT). Bluetooth: Optimist's stack by Henri David (MPL-2.0), with Android's SBC encoder (Apache-2.0), micro-ecc by Kenneth MacKay (BSD-2-Clause) and the radio's set-up after JieLi's AC79 SDK (Apache-2.0). The singing bowl: hollandm on Freesound (CC0). Fonts: Barlow, Terminus (SIL OFL 1.1)."
+ }

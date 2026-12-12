@@ -1,0 +1,25 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index e26d56d..f1727d8 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,6 +1,7 @@
+ # BLOOM: nonlinear resonators (strings that bend, gongs that bloom, bowed bowls) and a tape of old voices.
+ # Build: ./build.sh   (base/tools/build.py app)
+ name = "BLOOM"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_2566"
+ usb_manufacturer = "BLOOM"
+ usb_product = "BLOOM FM-1"
+diff --git a/firmware.json b/firmware.json
+index 92e7dfc..6623753 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader"]
++    "features": ["usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments); the voices are from public-domain films in the Prelinger Archives."
+ }
