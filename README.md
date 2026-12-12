@@ -8,7 +8,7 @@ author's own firmware, built from their published source with a small addition, 
 the slider under the knobs in FM-1 Big Screen 1.3.53) in builds from 2026-12-10 on that have the room. Pick one and see what it looks like at
 **[aikellogg.com › Big Screen FWs](https://aikellogg.com/#/make-big-screen)**.
 
-**238 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
+**239 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
 exact source (repository and commit) are in the table, and each build's `.patch` is the complete set of changes.
 These builds are not made or supported by the authors: problems with a build go to
 [this repository's issues](https://github.com/pfkellogg/fm1-big-screen-builds/issues), not to them.
@@ -44,6 +44,7 @@ resources file too: install the `.fwsc`, then send `-res.bin` with Melodee's own
 | B3 ORGAN 0.7.4 | R-Jeb | GPL-3.0 | [R-Jeb/setBfree-fm1](https://github.com/R-Jeb/setBfree-fm1/tree/ec1dc71e7bfe4d5222fbf7ab1861aaccc91a65cf) | [b3organ-0.7.4-bigscreen.fwsc](fw/b3organ-0.7.4-bigscreen.fwsc) · [patch](fw/b3organ-0.7.4-bigscreen.patch) | FM-1 Big Screen code added |
 | BA-55 0.3.1 | swtdr34mz | MPL-2.0 | [swtdr34mz-afk/BA-55](https://github.com/swtdr34mz-afk/BA-55/tree/0ab1b2303708a4bce554ce59e28d7c230366caf7) | [ba55-0.3.1-bigscreen.fwsc](fw/ba55-0.3.1-bigscreen.fwsc) · [patch](fw/ba55-0.3.1-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | BAILE 0.4 | saulofilho | GPL-3.0 | [saulofilho/baile-fm1](https://github.com/saulofilho/baile-fm1/tree/c902de8aaf26d2e78e77ef6861d009da1438830c) | [baile-0.4-bigscreen.fwsc](fw/baile-0.4-bigscreen.fwsc) · [patch](fw/baile-0.4-bigscreen.patch) | FM-1 Big Screen code added |
+| Balsas Groovebox 0.10.0 | jordanaftermidnight | GPL-3.0-or-later | [jordanaftermidnight/balsas-groovebox](https://github.com/jordanaftermidnight/balsas-groovebox/tree/4f4ccfc71ad3d63a364d0e42dfa17fb1a75e25eb) | [balsasgroovebox-0.10.0-bigscreen.fwsc](fw/balsasgroovebox-0.10.0-bigscreen.fwsc) · [patch](fw/balsasgroovebox-0.10.0-bigscreen.patch) | FM-1 Big Screen code added |
 | BAP-1 1.0.15 | s1nka | GPL-3.0 | [Sinka48/BAP-1](https://github.com/Sinka48/BAP-1/tree/1964da762ff94b35641bbbf5948bb39194158da2) | [bap1-1.0.15-bigscreen.fwsc](fw/bap1-1.0.15-bigscreen.fwsc) · [patch](fw/bap1-1.0.15-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | Bark EP 20261206.0 | Aaron Reichow | GPL-3.0 | [areichow/bark-ep](https://github.com/areichow/bark-ep/tree/89acc7db8b3c5c9221c70f82678fb56048cd0dfb) | [barkep-20261206.0-bigscreen.fwsc](fw/barkep-20261206.0-bigscreen.fwsc) · [patch](fw/barkep-20261206.0-bigscreen.patch) | FM-1 Big Screen code added |
 | BBL JAM BOX 1.0.1 | Blairy (blairysbeatlab) | GPL-3.0 | [UnkleBlairy/BBL-JAM-BOX](https://github.com/UnkleBlairy/BBL-JAM-BOX/tree/2db00e8ba05b65119dccdaae1c20bf99b792f336) | [bbljambox-1.0.1-bigscreen.fwsc](fw/bbljambox-1.0.1-bigscreen.fwsc) · [patch](fw/bbljambox-1.0.1-bigscreen.patch) | FM-1 Big Screen code added |

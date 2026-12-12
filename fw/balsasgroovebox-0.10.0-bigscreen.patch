@@ -1,0 +1,181 @@
+diff --git a/bsp b/bsp
+--- a/bsp
++++ b/bsp
+@@ -1 +1 @@
+-Subproject commit 9670b5d34082700d0a7413eb6264abe1756c0ece
++Subproject commit 9670b5d34082700d0a7413eb6264abe1756c0ece-dirty
+diff --git a/firmware/main.c b/firmware/main.c
+index f914c45..5c685ff 100644
+--- a/firmware/main.c
++++ b/firmware/main.c
+@@ -9,6 +9,19 @@
+ //   key hold          OCT- and OCT+ held 5 s enter update mode
+ //   console           p status, c crash record, h help (a --debug build adds the test commands, console.inc)
+ // One translation unit: the BSP's headers are all static.
++/* FM-1 Big Screen (unofficial build, aikellogg.com): the screen over USB SysEx to FM-1 Big Screen */
++#include <stdint.h>
++#define FM1_BIG_SCREEN 1
++#define SXQ 512u
++#define FM1BS_NAME "Balsas Groovebox"
++#define FM1BS_MASTER 1
++#define FM1BS_GLOW(c) (fm1_led_dim[c] | fm1_led_breath[c] | fm1_led_mid[c])
++#define FM1BS_HELD 1
++static volatile uint8_t fm1bs_held_raw[16];   /* the app's presses, per column (fm1bs_mirror.c) */
++#define FM1BS_BUFFER 6144u
++static void fm1bs_service(void);   /* fm1bs_mirror.c */
++static void fm1bs_redraw(void);   /* the whole screen again: at the end of this file */
++static int32_t fm1bs_master = -1, fm1bs_master_pot = -1;   /* Big Knobs' MASTER (fm1bs_panel.c) */
+ #include <stdint.h>
+ #define FELUCCA_CDC 1
+ #define FELUCCA_OTA 1
+@@ -23,6 +36,21 @@
+ #include "fm1_timer.h"
+ #include "fm1_input.h"
+ #include "fm1_adc.h"
++/* Big Knobs: MASTER set from the app (fm1bs_mirror.c) until the real knob moves */
++static int32_t fm1bs_adc_read(uint32_t ch)
++{
++    int32_t v = fm1_adc_read(ch);
++    if (ch != FM1_ADC_MASTER || fm1bs_master < 0 || v < 0)
++        return v;
++    if (fm1bs_master_pot < 0)
++        fm1bs_master_pot = v;
++    else if (v > fm1bs_master_pot + 24 || v < fm1bs_master_pot - 24) {
++        fm1bs_master = -1;
++        return v;
++    }
++    return fm1bs_master;
++}
++#define fm1_adc_read fm1bs_adc_read
+ #include "fm1_lcd_hw.h"
+ #include "fm1_flash.h"
+ #include "fm1_audio.h"
+@@ -82,6 +110,7 @@ void fm1_timer5_irq(void)                             // 10 kHz: key scan, ms, U
+     fm1_timer5_ack();
+     fm1_input_tick();
+     ms += clock_step(&msclock, fm1_ticks(), 1000u * FM1_TICKS_PER_US);
++    fm1_ms = ms;                                  // FM-1 Big Screen: the glue's clock (fm1bs_mirror.c)
+     if (++sub == 5u) {
+         sub = 0;
+         usb_poll();
+@@ -150,6 +179,8 @@ static void fm1_fault(const fm1_crash_t *c)
+     fm1_reboot();
+ }
+ 
++#include "fm1bs_mirror.c"           /* FM-1 Big Screen (MIT) */
++
+ static void app_main(void)
+ {
+     hold_t hold = {0, 0};
+@@ -218,6 +249,7 @@ static void app_main(void)
+             go_update_mode();
+         upload_poll();                                // our SysEx first: the updater drops what it does not know
+         ota_service();                                // the installer's handshake
++        fm1bs_service();                             // FM-1 Big Screen (fm1bs_mirror.c)
+         if (usb.ota_req) {                            // and its update: commits and resets, or comes back
+             usb.ota_req = 0;
+             if (flash_ok) {
+@@ -311,3 +343,11 @@ void fm1_cstart(void)
+         ;
+ }
+ #endif
++
++/* FM-1 Big Screen: a new viewer gets the whole screen (as after an update) */
++static void fm1bs_redraw(void)
++{
++    lcd_rect(0, 0, 240, 240, BG);
++    drawn_kind = -1;
++    controls_draw();
++}
+diff --git a/firmware/screen.inc b/firmware/screen.inc
+index 48dfa31..d318105 100644
+--- a/firmware/screen.inc
++++ b/firmware/screen.inc
+@@ -37,7 +37,8 @@ static void lcd_init(void)
+     fm1_lcd_baud(4);
+ }
+ 
+-static void lcd_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t rgb)
++static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c);
++static void lcd_rect_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t rgb)
+ {
+     uint8_t a[4];
+     uint32_t i;
+@@ -56,7 +57,7 @@ static void lcd_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t rg
+ }
+ 
+ // a small block of pixels (a character); px is in the screen's colours, not yet byte-swapped
+-static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
++static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
+ {
+     static uint16_t buf[192];                       // 12 x 16; static: sent by DMA
+     uint8_t a[4];
+@@ -75,6 +76,26 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
+     fm1_lcd_deselect();
+ }
+ 
++/* FM-1 Big Screen (fm1bs_mirror.c): what goes to the LCD also goes to the app. fm1bs_lcd takes the LCD's byte-swapped
++ * pixels; Balsas's are in plain RGB565 until lcd_blit swaps them, so they're swapped for it here. */
++static void lcd_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t rgb)
++{
++    fm1bs_lcd(x, y, w, h, 0, 0, rgb);
++    lcd_rect_raw(x, y, w, h, rgb);
++}
++
++static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
++{
++    static uint16_t sw[192];
++    uint32_t i;
++    if (w * h <= 192u) {
++        for (i = 0; i < w * h; i++)
++            sw[i] = C(px[i]);
++        fm1bs_lcd(x, y, w, h, sw, w, 0);
++    }
++    lcd_blit_raw(x, y, w, h, px);
++}
++
+ static void draw_countdown(uint32_t seconds)    // 0 clears
+ {
+     uint32_t i;
+diff --git a/boards/fm1/fm1_input.h b/boards/fm1/fm1_input.h
+index c43e7a8..6d5bb6c 100644
+--- a/boards/fm1/fm1_input.h
++++ b/boards/fm1/fm1_input.h
+@@ -356,7 +356,11 @@ static void fm1__key(uint32_t id, uint32_t closed)
+ 
+ static void fm1__keys(uint32_t p)                  /* the keys of column p, just read */
+ {
+-    uint32_t r, raw = fm1_in.raw[p];
++    uint32_t r, raw = fm1_in.raw[p]
++#ifdef FM1BS_HELD
++        | fm1bs_held_raw[p]   /* FM-1 Big Screen: the app's presses (fm1bs_mirror.c) */
++#endif
++        ;
+     for (r = 1; r < 5u; r++)
+         if (FM1_KEYMAP[r][p] >= 0)
+             fm1__key((uint32_t)FM1_KEYMAP[r][p], (raw >> r) & 1u);
+diff --git a/chip/usb.c b/chip/usb.c
+index 0b377b3..46437dc 100644
+--- a/chip/usb.c
++++ b/chip/usb.c
+@@ -1101,6 +1101,9 @@ stall:
+ }
+ 
+ /* SysEx assembly: only short commands matter here */
++#if FM1_BIG_SCREEN
++int fm1bs_sysex(const uint8_t *m, unsigned n);   /* FM-1 Big Screen (fm1bs_mirror.c) */
++#endif
+ static void sysex_byte(uint8_t b)
+ {
+     static const uint8_t UBOOT_KEY[6] = {0xF0, 0x22, 0x24, 0x35, 0x7D, 0xF7};
+@@ -1139,6 +1142,10 @@ static void sysex_byte(uint8_t b)
+             ok = usb.sysex[i] == UBOOT_KEY[i];
+         if (ok)
+             usb.uboot_req = 1;
++#if FM1_BIG_SCREEN
++        else if (usb.sx_len >= 6u && usb.sx_len <= 8u && usb.sysex[1] == 0x7D && usb.sysex[2] == 'F' && usb.sysex[3] == 'S')
++            fm1bs_sysex(usb.sysex, usb.sx_len);   /* FM-1 Big Screen hello, Big Knobs, presses */
++#endif
+ #if FELUCCA_OTA
+         else if (usb.sx_len == 6u && usb.sysex[1] == 0x22 && usb.sysex[2] == 0x24 && usb.sysex[3] == 0x35 &&
+                  usb.sysex[4] == 0x7F)
