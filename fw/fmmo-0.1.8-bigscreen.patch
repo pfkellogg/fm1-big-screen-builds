@@ -1,0 +1,11 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index e337202..acb0c2b 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # FMM-O))): a drone instrument for the M-VAVE FM-1 (fm1-base tools/build.py)
+ name = "fmm-o"                 # names the build's files: fmm-o.fwsc
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_102"         # package identity (each firmware its own): dev FM-1_10200, releases FM-1_102XXYYZZ
+ usb_manufacturer = "FMM"
+ usb_product = "FMM-O))) FM-1"
