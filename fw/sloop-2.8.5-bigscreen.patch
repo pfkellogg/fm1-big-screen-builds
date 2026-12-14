@@ -1,3 +1,15 @@
+diff --git a/GUIDE.md b/GUIDE.md
+index b835357..3587273 100644
+--- a/GUIDE.md
++++ b/GUIDE.md
+@@ -194,6 +194,7 @@ The layers are **FX** (punch-in effects), **EDIT** (erase), **ARP** (note repeat
+ | **OCT−** held while switching on | **USB rescue** (*SLOOP USB RESCUE*): install again from the browser |
+ | **OCT− + OCT+** held while switching on | **hardware calibration**: teach each button and knob (also in the HOME menu → SYSTEM) |
+ | **OCT− + OCT+** held 5 s, stopped | **update mode** (UBOOT): a countdown shows from 2 s; let go to cancel. Your work is saved first |
++| **ENV + LFO** held 1 s, then turn **MASTER** (Big Screen builds) | **Volume Clamping**, the kid-safe volume cap: the screen shows *VOL CLAMP 45%* and the sound follows MASTER; let go (*VOL CLAMP 45% SET*) and that is the loudest the FM-1 will play: MASTER's whole travel now goes from silence to that level (it still works all the way, only quieter). MASTER right up while setting: *VOL CLAMP OFF* (the default). While it is on, **PLAY glows dim red** when stopped (lit PLAY still means playing). Kept after power-off, shown at power-on while on. Holding ENV + LFO without turning MASTER only shows it. **FM-1 Big Screen** sets it too, with no buttons: its *Volume clamping* menu (OFF, 10 %–95 %), and shows a red *Volume clamping on* light whenever it is on (SysEx `F0 7D 'F' 'S' 0F v F7`, v 10–99 %, 0 = OFF; `F0 7D 'F' 'S' 0F F7` asks, the FM-1 answers the same way and says it again whenever it changes) |
+ 
+ ---
+ 
 diff --git a/firmware/hal/fm1_input.h b/firmware/hal/fm1_input.h
 index 24ac28a..64cc222 100644
 --- a/firmware/hal/fm1_input.h
@@ -16,10 +28,10 @@ index 24ac28a..64cc222 100644
          if (FM1_KEYMAP[r][p] >= 0)
              fm1__key((uint32_t)FM1_KEYMAP[r][p], (raw >> r) & 1u);
 diff --git a/firmware/src/felucca.c b/firmware/src/felucca.c
-index 9b0d354..1ea79c9 100644
+index 9b0d354..f24191d 100644
 --- a/firmware/src/felucca.c
 +++ b/firmware/src/felucca.c
-@@ -1,6 +1,27 @@
+@@ -1,6 +1,30 @@
  /* SPDX-License-Identifier: GPL-3.0-only
   * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
  /* SLOOP (based on FELUCCA): one compilation unit (the HAL is header-only). Order matters. */
@@ -40,6 +52,9 @@ index 9b0d354..1ea79c9 100644
 +#define FM1BS_PIC 1   /* the screen's brightness, by the picture (fm1bs_panel.c) */
 +#define FM1BS_BUFFER 6144u
 +#define FM1BS_NAME "SLOOP 2.8.5"
++#define FM1BS_VOLCLAMP 1   /* Volume Clamping from the app, FS 0F (fm1bs_panel.c; volcap.c, volcap_ui.c) */
++#define FM1BS_VOLCLAMP_GET() vcap_report(vol_cap_pct)
++#define FM1BS_VOLCLAMP_SET(v) vcap_from_app(v)
 +static void fm1bs_service(void);   /* fm1bs_mirror.c */
 +static void fm1bs_redraw(void);   /* the whole screen again: at the end of this file */
 +static int32_t fm1bs_master = -1, fm1bs_master_pot = -1;   /* Big Knobs' MASTER (fm1bs_panel.c) */
@@ -47,7 +62,7 @@ index 9b0d354..1ea79c9 100644
  #include <stdint.h>
  #include "fm1_time.h"
  #include "fm1_sys.h"
-@@ -10,6 +31,23 @@
+@@ -10,6 +34,23 @@
  #include "fm1_timer.h"
  #include "fm1_audio.h"
  #include "fm1_adc.h"
@@ -71,7 +86,15 @@ index 9b0d354..1ea79c9 100644
  #include "fm1_lcd_hw.h"
  #include "fm1_cpu1.h"      /* the second core (X0X): started in main.c, used by the render later */
  #include "felucca_tables.h"
-@@ -196,7 +234,13 @@ static void ota_commit(const uint8_t *parm)
+@@ -69,6 +110,7 @@
+ #include "ui_layers.c"       /* hold a function button: what the keys and knobs do (TE style) */
+ #include "ui_menu.c"
+ #include "ui_input.c"
++#include "volcap_ui.c"        /* Volume Clamping, the kid-safe volume cap: ENV + LFO held, MASTER turned; FS 0F from the app */
+ #ifndef FELUCCA_FLASH
+ #define FELUCCA_FLASH 1          /* flash driver + storage.c */
+ #endif
+@@ -196,7 +238,13 @@ static void ota_commit(const uint8_t *parm)
  #include "console.c"
  #endif
  #if FELUCCA_OTA
@@ -85,6 +108,596 @@ index 9b0d354..1ea79c9 100644
 +#if FM1_BIG_SCREEN
 +static void fm1bs_redraw(void) { ui.force = 1; }   /* FM-1 Big Screen: a new viewer gets the whole screen */
 +#endif
+diff --git a/firmware/src/fm1bs_mirror.c b/firmware/src/fm1bs_mirror.c
+new file mode 100644
+index 0000000..50983b1
+--- /dev/null
++++ b/firmware/src/fm1bs_mirror.c
+@@ -0,0 +1,105 @@
++/* SPDX-License-Identifier: MIT
++ * Copyright (c) 2026 Patrick F. Kellogg
++ *
++ * FM-1 Big Screen, added to a Felucca-family firmware by aikellogg.com/#/make-big-screen (unofficial build).
++ * While an app asks (F0 7D 'F' 'S' 00/01 F7, about once a second), every rectangle sent to the LCD (lcd.c) also goes
++ * out over USB MIDI SysEx, so FM-1 Big Screen (github.com/pfkellogg/fm1-mirror) shows the screen big. screen_mirror.c
++ * makes the messages; this is the glue: the hello from usb.c sysex_byte, sending through usb.c's SysEx ring without
++ * ever waiting on it, and the main loop's poll. The firmware's name goes out as the sound's name. With nobody asking it
++ * does nothing. USB only.
++ *
++ * Big Knobs (host -> FM-1): F0 7D 'F' 'S' 04 e n F7 turns encoder e (0 SELECT, 1 ALGORITHM, 2..5 KNOB 1..4, 6 PRESETS)
++ *   n clicks (7-bit signed: 1..63 clockwise, 127..65 = -1..-63), as if turned by hand;
++ *   F0 7D 'F' 'S' 06 lo hi F7 sets MASTER (0..1023, lo + hi * 128) until the real knob moves.
++ * Remote panel (host -> FM-1): F0 7D 'F' 'S' 07 id down F7 presses (down 1) or lets go (0) button or key id (0..13 the
++ *   buttons, 14..40 the keys F3..G5: FM1_KEYMAP's ids), as a finger would: into the scan before its debounce, so holds
++ *   and combinations work. Everything held is let go when the app stops asking.
++ * Key Lights (FM-1 -> host): F0 7D 'F' 'S' 05 k0 k1 k2 k3 b0 b1 [g0 g1 g2 g3 h0 h1] F7, while an app asks: the lit
++ *   LEDs, keys (bit k = key k, F3 .. G5, 7 bits a byte, k0 first) and buttons (bit i = button id i, 0..13); then, where
++ *   the firmware has them (FM1BS_GLOW), the softer glows the same way (dim, breathing, mid-level LEDs that aren't fully
++ *   lit). When they change, at most every 20 ms, and once a second.
++ */
++#ifndef FM1BS_SOUND
++#define FM1BS_SOUND FM1BS_NAME                   /* a firmware with no sound name for us: its own name */
++#endif
++#ifndef FM1BS_BUFFER
++#define FM1BS_BUFFER 6144u
++#endif
++#define SM_BUFFER FM1BS_BUFFER
++#include "screen_mirror.c"
++
++static uint16_t fm1bs_row[240];                 /* one row, back in RGB565 order (the LCD's buffers are byte-swapped) */
++static uint8_t fm1bs_lost;                      /* rows dropped: the whole screen again when there's room */
++static uint32_t fm1bs_full_at;                  /* the last whole-screen redraw asked for (at most twice a second) */
++
++/* One SysEx message into usb.c's ring, or -2 (busy) when it has no room for all of it: never waits */
++static int fm1bs_wire_send(const uint8_t *m, unsigned n)
++{
++    if (!usb.config)
++        return -1;
++    if (SXQ - (so_w - so_r) < (n + 2u) / 3u + 1u)
++        return -2;
++    return ota_wire_send(m, n) ? -1 : 0;
++}
++
++/* lcd.c: a rectangle about to go to the LCD; px (byte-swapped, stride pixels a row) or, for a fill, NULL and the
++ * colour c */
++#ifndef FM1BS_RECT_MS
++#define FM1BS_RECT_MS 400u   /* longest a single rectangle may hold the screen (a firmware drawing big areas at once: more) */
++#endif
++static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c)
++{
++    uint32_t r, i, start = fm1_ms;
++    if (!sm_on() || fm1bs_lost || x >= 240u || y >= 240u)
++        return;
++    if (x + w > 240u)
++        w = 240u - x;
++    if (y + h > 240u)
++        h = 240u - y;
++    for (r = 0; r < h; r++) {
++        uint32_t t0 = fm1_ms;
++        if (fm1_ms - start > FM1BS_RECT_MS) {          /* the host isn't keeping up: never hold the screen longer */
++            fm1bs_lost = 1;
++            return;
++        }
++        for (i = 0; i < w; i++)
++            fm1bs_row[i] = px ? (uint16_t)((px[r * stride + i] >> 8) | (px[r * stride + i] << 8)) : c;
++        while (!sm_rows(fm1bs_row, x, y + r, w, 1)) {   /* full: send some, briefly; else the whole screen later */
++            sm_poll(fm1_ms, fm1bs_wire_send);
++            if (fm1_ms - t0 > 60u) {
++                fm1bs_lost = 1;
++                return;
++            }
++        }
++    }
++}
++
++#define FM1BS_SEND fm1bs_wire_send
++#define FM1BS_LISTENING sm_name_live
++#include "fm1bs_panel.c"                         /* Big Knobs, Key Lights, the remote presses */
++
++int fm1bs_sysex(const uint8_t *m, unsigned n)
++{
++    if (fm1bs_panel_sysex(m, n))
++        return 1;
++    return sm_sysex(m, n);
++}
++
++/* main loop: send what's queued; a new viewer (or rows dropped) gets the whole screen redrawn */
++static void fm1bs_service(void)
++{
++    static uint32_t named_at;
++    sm_poll(fm1_ms, fm1bs_wire_send);
++    if (fm1_ms - named_at >= 100u) {
++        named_at = fm1_ms;
++#ifndef FM1BS_NO_NAME
++        sm_name(FM1BS_SOUND, fm1_ms, fm1bs_wire_send);   /* the sound playing (or the firmware's name) */
++#endif
++    }
++    fm1bs_panel_service();
++    if (sm_take_full_request() || (fm1bs_lost && sm_on() && fm1_ms - fm1bs_full_at >= 500u)) {
++        fm1bs_lost = 0;
++        fm1bs_full_at = fm1_ms;
++        fm1bs_redraw();
++    }
++}
+diff --git a/firmware/src/fm1bs_panel.c b/firmware/src/fm1bs_panel.c
+new file mode 100644
+index 0000000..37ef60a
+--- /dev/null
++++ b/firmware/src/fm1bs_panel.c
+@@ -0,0 +1,447 @@
++/* SPDX-License-Identifier: MIT
++ * Copyright (c) 2026 Patrick F. Kellogg
++ *
++ * FM-1 Big Screen's panel: Big Knobs, Key Lights and the remote presses, beside the screen mirror (screen_mirror.c),
++ * by aikellogg.com/#/make-big-screen. It needs from the firmware: fm1_ms, fm1_in / fm1__lock / FM1_NENC (the knobs),
++ * fm1_led / FM1_KEYMAP / FM1_NCOL (the lights), FM1BS_SEND(m, n) (one SysEx message out, 0 = sent, never waiting),
++ * FM1BS_LISTENING (an app is asking), and, for the presses, fm1bs_held_raw[] ORed into the key scan (fm1__keys).
++ *
++ * Big Knobs (host -> FM-1): F0 7D 'F' 'S' 04 e n F7 turns encoder e (0 SELECT, 1 ALGORITHM, 2..5 KNOB 1..4, 6 PRESETS)
++ *   n clicks (7-bit signed), as if turned by hand; F0 7D 'F' 'S' 06 lo hi F7 sets MASTER (0..1023) until the real knob moves.
++ * Remote panel (host -> FM-1): F0 7D 'F' 'S' 07 id down F7 presses or lets go of button or key id (FM1_KEYMAP's ids),
++ *   into the scan before its debounce; everything let go when the app stops asking.
++ * Key Lights (FM-1 -> host): F0 7D 'F' 'S' 05 k0 k1 k2 k3 b0 b1 [g0 g1 g2 g3 h0 h1] F7: the lit keys and buttons,
++ *   then the glowing ones (FM1BS_GLOW), when they change (at most every 20 ms) and once a second.
++ * Screen brightness (FM1BS_PIC, or the older FM1BS_DIM, both ways): F0 7D 'F' 'S' 0B v F7 from the app sets it (v 1..16
++ *   sixteenths of the light; 0 only asks), and the FM-1 answers F0 7D 'F' 'S' 0B level F7. A firmware without it
++ *   never answers: the app offers none.
++ * Volume Clamping (FM1BS_VOLCLAMP: SLOOP Big Screen's kid-safe volume cap, volcap.c), both ways: F0 7D 'F' 'S' 0F v F7
++ *   from the app sets it (v 10..99 %; 0 or 100..127 OFF; 1..9 the lowest, 10), F0 7D 'F' 'S' 0F F7 only asks; the FM-1
++ *   answers F0 7D 'F' 'S' 0F v F7 (v 0 OFF, 10..99 clamping on), and says it again whenever it changes (the ENV + LFO
++ *   combination on the FM-1 too) while an app is listening. A firmware without it never answers: the app offers none.
++ */
++#ifndef FM1BS_DIM
++#define FM1BS_DIM 0
++#endif
++#ifndef FM1BS_PIC
++#define FM1BS_PIC 0
++#endif
++#if FM1BS_PIC
++/* The screen's brightness by its PICTURE (FM1BS_PIC): every pixel drawn darker on its way to the LCD (the patch's lcd
++ * wrappers: fm1bs_pic_c, fm1bs_pic_row), the backlight left full. Any level, no flicker, nothing to latch: blinking the
++ * backlight can't (the FM-1's driver holds it lit through short gaps and latches off on long ones: measured
++ * 2026-12-10, "25%" gave ~70% of the light). fm1bs_pic 1..16 = that many 16ths of the light: the RGB values scaled
++ * by its 1/2.2 power (the LCD's gamma). FM-1 Big Screen still gets the picture as drawn. */
++static volatile uint8_t fm1bs_pic = 16u;
++static uint8_t fm1bs_pic_made;                    /* the level the tables were made for */
++static uint8_t fm1bs_lut5[32], fm1bs_lut6[64];
++static uint16_t fm1bs_pic_buf[2][240];            /* two rows: one may still go out by DMA while the next is made */
++static uint8_t fm1bs_pic_half;
++static const uint16_t fm1bs_pic_scale[17] = {    /* 4096 * (n/16)^(1/2.2) */
++    0, 1167, 1594, 1916, 2176, 2397, 2593, 2770, 2933, 3083, 3224, 3357, 3482, 3601, 3714, 3823, 4096};
++static void fm1bs_pic_tables(void)
++{
++    uint32_t i, k = fm1bs_pic_scale[fm1bs_pic];
++    for (i = 0; i < 32u; i++)
++        fm1bs_lut5[i] = (uint8_t)((i * k + 2048u) >> 12);
++    for (i = 0; i < 64u; i++)
++        fm1bs_lut6[i] = (uint8_t)((i * k + 2048u) >> 12);
++    fm1bs_pic_made = fm1bs_pic;
++}
++static uint16_t fm1bs_pic_c(uint16_t c)          /* a colour in RGB565 order */
++{
++    if (fm1bs_pic >= 16u)
++        return c;
++    if (fm1bs_pic_made != fm1bs_pic)
++        fm1bs_pic_tables();
++    return (uint16_t)(fm1bs_lut5[c >> 11] << 11 | fm1bs_lut6[(c >> 5) & 63u] << 5 | fm1bs_lut5[c & 31u]);
++}
++#ifndef FM1BS_FX
++#define FM1BS_FX 0
++#endif
++#if FM1BS_FX
++/* TEST / DEMO (FM1BS_FX): "Aurora", the picture's other use: F0 7D 'F' 'S' 0E mode F7 (0 off, 1 aurora + stars).
++ * Every pixel on its way to the LCD (the same wrappers as the brightness) gets the brighter of itself and the sky:
++ * curtains of light (green at their foot, violet higher up) swaying along a curve, and twinkling stars where it's dark.
++ * The screen is drawn again about 8 times a second while it runs (fm1bs_redraw). */
++static volatile uint8_t fm1bs_fx;
++static uint8_t fm1bs_fx_t, fm1bs_fx_curve[240], fm1bs_fx_amp[240];
++static uint32_t fm1bs_fx_at;
++static const int8_t fm1bs_sin[64] = {          /* a quarter wave is enough: sin(i * 2pi / 256) * 127, i 0..63 */
++    0, 3, 6, 9, 12, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46, 49, 51, 54, 57, 60, 63, 65, 68, 71, 73, 76, 78, 81, 83,
++    85, 88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 107, 109, 111, 112, 113, 115, 116, 117, 118, 120, 121, 122, 122,
++    123, 124, 125, 125, 126, 126, 126, 127, 127, 127};
++static int32_t fm1bs_sinv(uint32_t i)
++{
++    i &= 255u;
++    if (i < 64u) return fm1bs_sin[i];
++    if (i < 128u) return fm1bs_sin[127u - i];
++    if (i < 192u) return -fm1bs_sin[i - 128u];
++    return -fm1bs_sin[255u - i];
++}
++static void fm1bs_fx_frame(void)               /* this frame's curtains: their foot (y) and strength, per column */
++{
++    uint32_t x, t = fm1bs_fx_t;
++    for (x = 0; x < 240u; x++) {
++        int32_t y = 150 + (fm1bs_sinv(x + t * 2u) * 28 >> 7) + (fm1bs_sinv(x * 3u - t * 3u) * 12 >> 7);
++        int32_t a = 150 + (fm1bs_sinv(x * 2u + t * 5u) * 70 >> 7) + (fm1bs_sinv(x * 7u - t) * 35 >> 7);
++        fm1bs_fx_curve[x] = (uint8_t)(y < 0 ? 0 : y > 239 ? 239 : y);
++        fm1bs_fx_amp[x] = (uint8_t)(a < 0 ? 0 : a > 255 ? 255 : a);
++    }
++}
++static uint32_t fm1bs_fx_px(uint32_t v, uint32_t x, uint32_t y)   /* v: RGB565; the sky's colour added under it */
++{
++    uint32_t r = v >> 11, g = (v >> 5) & 63u, b = v & 31u, sr = 0, sg = 0, sb = 0, h;
++    int32_t d = (int32_t)fm1bs_fx_curve[x] - (int32_t)y;        /* how far above the curtain's foot */
++    if (d > -6 && d < 90) {
++        uint32_t a = fm1bs_fx_amp[x], k = d < 0 ? (uint32_t)(6 + d) * 40u : d < 8 ? 255u : 255u - (uint32_t)(d - 8) * 3u;
++        k = k * a >> 8;                                          /* 0..255 */
++        sg = (d < 50 ? 50u - (uint32_t)(d < 0 ? 0 : d) / 2u + 13u : 14u) * k >> 8;   /* green at the foot */
++        sr = (d > 30 ? (uint32_t)(d - 30) / 3u : 0u) * k >> 8;                       /* violet higher up */
++        sb = (d > 20 ? 8u + (uint32_t)(d - 20) / 4u : 6u) * k >> 8;
++    }
++    h = (x * 73856093u) ^ (y * 19349663u);
++    h ^= h >> 13;
++    if ((h & 1023u) < 3u) {                                      /* a star: twinkles on its own beat */
++        int32_t s = 14 + (fm1bs_sinv((h >> 10) + fm1bs_fx_t * (4u + ((h >> 20) & 3u))) * 14 >> 7);
++        uint32_t w = (uint32_t)(s < 0 ? 0 : s);
++        sr = sr > w ? sr : w, sg = sg > w * 2u ? sg : w * 2u, sb = sb > w ? sb : w;
++    }
++    if (sr > 31u) sr = 31u;
++    if (sg > 63u) sg = 63u;
++    if (sb > 31u) sb = 31u;
++    r = r > sr ? r : sr, g = g > sg ? g : sg, b = b > sb ? b : sb;
++    return r << 11 | g << 5 | b;
++}
++#endif
++
++/* one row, byte-swapped as the LCD takes it (px: the same; NULL: the colour c, RGB565), at x, y: the sky under it
++ * (FM1BS_FX), then darker (the brightness) */
++static const uint16_t *fm1bs_pic_px(const uint16_t *px, uint16_t c, uint32_t w, uint32_t x, uint32_t y)
++{
++    uint16_t *b = fm1bs_pic_buf[fm1bs_pic_half ^= 1u];
++    uint32_t i;
++    if (fm1bs_pic_made != fm1bs_pic)
++        fm1bs_pic_tables();
++    for (i = 0; i < w; i++) {
++        uint32_t v = px ? (uint16_t)((px[i] >> 8) | (px[i] << 8)) : c;
++#if FM1BS_FX
++        if (fm1bs_fx)
++            v = fm1bs_fx_px(v, x + i, y);
++#endif
++        v = (uint32_t)fm1bs_lut5[v >> 11] << 11 | (uint32_t)fm1bs_lut6[(v >> 5) & 63u] << 5 | fm1bs_lut5[v & 31u];
++        b[i] = (uint16_t)((v >> 8) | (v << 8));
++    }
++    (void)x, (void)y;
++    return b;
++}
++static const uint16_t *fm1bs_pic_row(const uint16_t *px, uint32_t w, uint32_t x, uint32_t y)
++{
++    return fm1bs_pic_px(px, 0, w, x, y);
++}
++#if FM1BS_FX
++static const uint16_t *fm1bs_fx_fill(uint16_t c, uint32_t x, uint32_t y, uint32_t w)
++{
++    return fm1bs_pic_px(0, c, w, x, y);
++}
++#endif
++#endif
++#if FM1BS_DIM || FM1BS_PIC
++static volatile uint8_t fm1bs_bl_answer;          /* 1: the app asked for the brightness, the answer is due */
++#endif
++#if FM1BS_DIM
++/* The backlight (PA2, active low) lit on `level` of every 16 ticks of the firmware's 10 kHz TIMER5 scan
++ * (fm1bs_bl_tick, called first in its IRQ), the ticks taken in bit-reversed order so the lit ones are spread evenly:
++ * dark at most 3 ticks (0.3 ms) running at level 4. The FM-1's backlight driver latches off when dark for over
++ * ~0.5 ms, until a power-off, so: no level under 4, and wherever the tick stops it is lit first (the patch puts
++ * fm1bs_bl_on in fm1_irq_off and the flash's irq_save). The same scheme as fm1-base's plat_backlight (Charles
++ * Vestal). Full (16) at every start; kept when the app stops asking. */
++/* fm1bs_bl_on / fm1bs_bl_dark: fm1bs_bl.h (hal/, added by the patch: the register lives there) */
++static volatile uint8_t fm1bs_bl = 16u;
++static uint8_t fm1bs_bl_t, fm1bs_bl_full;
++#ifdef FM1BS_DIM_TEST
++/* TEST ONLY (FM1BS_DIM_TEST): F0 7D 'F' 'S' 0C a b F7: lit a ticks, dark b ticks (b 1..4: never over 0.4 ms
++ * dark); a = 0: back to the level. F0 7D 'F' 'S' 0D n us F7: from full, n short dark pulses of us microseconds
++ * (1..100) 60 us apart, then lit (does the driver step down per pulse?). Answers F0 7D 'F' 'S' 0C mode a b F7. */
++static volatile uint8_t fm1bs_bt_mode, fm1bs_bt_on, fm1bs_bt_off, fm1bs_bt_n, fm1bs_bt_us, fm1bs_bt_answer;
++#endif
++static void fm1bs_bl_tick(void)
++{
++#ifdef FM1BS_DIM_TEST
++    if (fm1bs_bt_mode == 1) {
++        fm1bs_bl_full = 0;
++        fm1bs_bl_t = (uint8_t)(fm1bs_bl_t + 1u >= (uint32_t)fm1bs_bt_on + fm1bs_bt_off ? 0u : fm1bs_bl_t + 1u);
++        if (fm1bs_bl_t < fm1bs_bt_on)
++            fm1bs_bl_on();
++        else
++            fm1bs_bl_dark();
++        return;
++    }
++    if (fm1bs_bt_mode == 2)
++        return;                                   /* the main loop sends the pulses (fm1bs_panel_service) */
++#endif
++    static const uint8_t rev[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
++    uint32_t lv = fm1bs_bl;
++    if (lv >= 16u) {
++        if (!fm1bs_bl_full) {
++            fm1bs_bl_on();
++            fm1bs_bl_full = 1;
++        }
++        return;
++    }
++    fm1bs_bl_full = 0;
++    fm1bs_bl_t = (uint8_t)((fm1bs_bl_t + 1u) & 15u);
++    if (rev[fm1bs_bl_t] < lv)
++        fm1bs_bl_on();
++    else
++        fm1bs_bl_dark();
++}
++#endif
++#if defined(FM1BS_HELD)
++#ifndef FM1BS_MIN_PRESS_MS
++#define FM1BS_MIN_PRESS_MS 50u
++#endif
++static uint16_t fm1bs_down_at[16];               /* when each column's last app press came in (ms, low 16 bits) */
++static uint8_t fm1bs_up_due[16];                 /* app releases waiting for FM1BS_MIN_PRESS_MS */
++#endif
++#ifndef FM1BS_LISTENING
++#define FM1BS_LISTENING sm_on()
++#endif
++#ifdef FM1BS_VOLCLAMP
++/* FM1BS_VOLCLAMP_GET(): the cap now (0 OFF, 10..99); FM1BS_VOLCLAMP_SET(v): the app's v, in the main loop */
++static volatile uint8_t fm1bs_vc_set;            /* 0x80 | v: the app set it, to be taken in the main loop */
++static volatile uint8_t fm1bs_vc_answer;         /* 1: the app asked (or set): the answer is due */
++static uint8_t fm1bs_vc_said = 0xFFu;            /* the value last sent (0xFF: none yet) */
++#endif
++#ifndef FM1BS_MASTER
++#define FM1BS_MASTER 0
++#endif
++
++/* ---- Big Knobs: clicks from the app, added to the encoders' own count in the main loop (as the scan would) */
++static volatile int8_t fm1bs_turns[8];
++/* 1 when it was a Big Knobs / remote press message (taken); 0 for anything else */
++static int fm1bs_panel_sysex(const uint8_t *m, unsigned n)
++{
++#ifdef FM1BS_DIM_TEST
++    if (n == 8u && (m[4] == 0x0Cu || m[4] == 0x0Du) && m[7] == 0xF7u) {
++        uint32_t mode = m[4] == 0x0Cu ? 1u : 2u, a = m[5], b = m[6];
++        if (mode == 1u && a >= 1u && a <= 15u && b >= 1u && b <= 4u) {
++            fm1bs_bt_on = (uint8_t)a, fm1bs_bt_off = (uint8_t)b, fm1bs_bl_t = 0, fm1bs_bt_mode = 1;
++        } else if (mode == 2u && a >= 1u && a <= 32u && b >= 1u && b <= 100u) {
++            fm1bs_bt_mode = 2;
++            fm1bs_bl_on();
++            fm1bs_bt_n = (uint8_t)a, fm1bs_bt_us = (uint8_t)b;
++        } else {
++            fm1bs_bt_mode = 0, fm1bs_bl_full = 0;
++        }
++        fm1bs_bt_answer = 1;
++        return 1;
++    }
++#endif
++#if FM1BS_PIC && FM1BS_FX
++    if (n == 7u && m[4] == 0x0Eu && m[6] == 0xF7u) {   /* the sky: 0 off, 1 aurora + stars (TEST / DEMO) */
++        fm1bs_fx = (uint8_t)(m[5] ? 1u : 0u);
++        fm1bs_fx_frame();
++        fm1bs_redraw();
++        return 1;
++    }
++#endif
++#if FM1BS_DIM || FM1BS_PIC
++    if (n == 7u && m[4] == 0x0Bu && m[6] == 0xF7u) {
++        uint32_t v = m[5] & 127u;
++#if FM1BS_PIC
++        if (v && v != fm1bs_pic) {
++            fm1bs_pic = (uint8_t)(v > 16u ? 16u : v);
++            fm1bs_redraw();                       /* the whole screen again, at the new level */
++        }
++#else
++        if (v)
++            fm1bs_bl = (uint8_t)(v > 16u ? 16u : v < 4u ? 4u : v);
++#endif
++        fm1bs_bl_answer = 1;
++        return 1;
++    }
++#endif
++#ifdef FM1BS_VOLCLAMP
++    if (m[4] == 0x0Fu && ((n == 6u && m[5] == 0xF7u) || (n == 7u && m[6] == 0xF7u))) {
++        if (n == 7u)
++            fm1bs_vc_set = (uint8_t)(0x80u | (m[5] & 127u));   /* (the main loop takes it: the screen, the settings) */
++        fm1bs_vc_answer = 1;
++        return 1;
++    }
++#endif
++    if (n == 8u && m[4] == 4u && m[7] == 0xF7u) {
++        int32_t d = m[6] & 127u;
++        if (d >= 64)
++            d -= 128;
++        if (m[5] < 8u)
++            fm1bs_turns[m[5]] = (int8_t)(fm1bs_turns[m[5]] + d);
++        return 1;
++    }
++#if FM1BS_MASTER
++    if (n == 8u && m[4] == 6u && m[7] == 0xF7u) {
++        fm1bs_master = (int32_t)(m[5] & 127u) | (int32_t)(m[6] & 127u) << 7;
++        if (fm1bs_master > 1023)
++            fm1bs_master = 1023;
++        fm1bs_master_pot = -1;                       /* the real knob's place now: moving it takes over again */
++        return 1;
++    }
++#endif
++#if defined(FM1BS_HELD) && defined(FM1_NKEY)
++    if (n == 8u && m[4] == 7u && m[7] == 0xF7u) {
++        uint32_t c, r;
++        for (c = 0; c < FM1_NCOL; c++)
++            for (r = 1; r < 5u; r++)
++                if (m[5] < 41u && FM1_KEYMAP[r][c] == (int8_t)m[5]) {
++                    if (m[6]) {
++                        fm1bs_held_raw[c] = (uint8_t)(fm1bs_held_raw[c] | 1u << r);
++                        fm1bs_down_at[c] = (uint16_t)fm1_ms;
++                        fm1bs_up_due[c] = (uint8_t)(fm1bs_up_due[c] & ~(1u << r));
++                    } else if ((uint16_t)((uint16_t)fm1_ms - fm1bs_down_at[c]) < FM1BS_MIN_PRESS_MS) {
++                        fm1bs_up_due[c] = (uint8_t)(fm1bs_up_due[c] | 1u << r);   /* released too soon: let go later */
++                    } else {
++                        fm1bs_held_raw[c] = (uint8_t)(fm1bs_held_raw[c] & ~(1u << r));
++                    }
++                }
++        return 1;
++    }
++#endif
++    return 0;
++}
++
++static void fm1bs_knobs(void)
++{
++#if defined(FM1_NENC) && !defined(FM1BS_NO_KNOBS)
++    uint32_t e;
++    for (e = 0; e < FM1_NENC && e < 8u; e++)
++        if (fm1bs_turns[e]) {
++            uint32_t k = fm1__lock();
++            int32_t d = fm1bs_turns[e];
++            fm1bs_turns[e] = 0;
++            fm1_in.enc_steps[e] = (int16_t)(fm1_in.enc_steps[e] + d);
++            fm1__unlock(k);
++        }
++#endif
++}
++
++/* ---- Key Lights: the lit LEDs to the app (fm1_led: a packed row byte per column; FM1_KEYMAP: ids) */
++static void fm1bs_lights(void)
++{
++#if defined(FM1_NCOL) && defined(FM1_NKEY) && !defined(FM1BS_NO_LIGHTS)
++    static uint32_t sent_at, last_k = 0xFFFFFFFFu, last_b = 0xFFFFFFFFu, last_gk, last_gb;
++    uint32_t c, r, keys = 0, btns = 0, gk = 0, gb = 0, n = 12u;
++    uint8_t m[18];
++    if (!FM1BS_LISTENING || fm1_ms - sent_at < 20u)
++        return;
++    for (c = 0; c < FM1_NCOL; c++)
++        for (r = 1; r < 5u; r++) {
++            int32_t id = FM1_KEYMAP[r][c];
++            uint32_t lit = (fm1_led[c] >> r) & 1u, glow = 0;
++#ifdef FM1BS_GLOW
++            glow = !lit && ((FM1BS_GLOW(c)) >> r & 1u);
++#endif
++            if (id < 0 || !(lit | glow))
++                continue;
++            if (id < 14) {
++                if (lit) btns |= 1u << id; else gb |= 1u << id;
++            } else if (id < 41) {
++                if (lit) keys |= 1u << (id - 14); else gk |= 1u << (id - 14);
++            }
++        }
++    if (keys == last_k && btns == last_b && gk == last_gk && gb == last_gb && fm1_ms - sent_at < 1000u)
++        return;
++    m[0] = 0xF0; m[1] = 0x7D; m[2] = 'F'; m[3] = 'S'; m[4] = 5;
++    m[5] = keys & 127u; m[6] = keys >> 7 & 127u; m[7] = keys >> 14 & 127u; m[8] = keys >> 21 & 127u;
++    m[9] = btns & 127u; m[10] = btns >> 7 & 127u; m[11] = 0xF7;
++#ifdef FM1BS_GLOW
++    m[11] = gk & 127u; m[12] = gk >> 7 & 127u; m[13] = gk >> 14 & 127u; m[14] = gk >> 21 & 127u;
++    m[15] = gb & 127u; m[16] = gb >> 7 & 127u; m[17] = 0xF7;
++    n = 18u;
++#endif
++    if (FM1BS_SEND(m, n) == 0) {
++        last_k = keys;
++        last_b = btns;
++        last_gk = gk;
++        last_gb = gb;
++        sent_at = fm1_ms;
++    }
++#endif
++}
++
++
++/* every main-loop pass: the knobs' clicks in, the lights out, the presses let go when the app has gone */
++static void fm1bs_panel_service(void)
++{
++    fm1bs_knobs();
++    fm1bs_lights();
++#if FM1BS_PIC && FM1BS_FX
++    if (fm1bs_fx && fm1_ms - fm1bs_fx_at >= 125u) {   /* the sky moves: about 8 frames a second */
++        fm1bs_fx_at = fm1_ms;
++        fm1bs_fx_t++;
++        fm1bs_fx_frame();
++        fm1bs_redraw();
++    }
++#endif
++#ifdef FM1BS_DIM_TEST
++    if (fm1bs_bt_mode == 2 && fm1bs_bt_n) {
++        uint32_t k;
++        fm1_delay_us(200u);
++        for (k = 0; k < fm1bs_bt_n; k++) {
++            fm1bs_bl_dark();
++            fm1_delay_us(fm1bs_bt_us);
++            fm1bs_bl_on();
++            fm1_delay_us(60u);
++        }
++        fm1bs_bt_n = 0;
++    }
++    if (fm1bs_bt_answer) {
++        uint8_t m[9] = {0xF0, 0x7D, 'F', 'S', 0x0C, fm1bs_bt_mode, fm1bs_bt_on, fm1bs_bt_off, 0xF7};
++        if (FM1BS_SEND(m, 9u) == 0)
++            fm1bs_bt_answer = 0;
++    }
++#endif
++#ifdef FM1BS_VOLCLAMP
++    {   /* Volume Clamping: the app's setting taken; the answer, and the cap again whenever it changes */
++        uint32_t v = fm1bs_vc_set, now;
++        if (v) {
++            fm1bs_vc_set = 0;
++            FM1BS_VOLCLAMP_SET(v & 127u);
++        }
++        now = FM1BS_VOLCLAMP_GET();
++        if (fm1bs_vc_answer || (now != fm1bs_vc_said && (FM1BS_LISTENING))) {
++            uint8_t m[7] = {0xF0, 0x7D, 'F', 'S', 0x0F, (uint8_t)now, 0xF7};
++            if (FM1BS_SEND(m, 7u) == 0) {
++                fm1bs_vc_answer = 0;
++                fm1bs_vc_said = (uint8_t)now;
++            }
++        }
++    }
++#endif
++#if FM1BS_DIM || FM1BS_PIC
++    if (fm1bs_bl_answer) {
++#if FM1BS_PIC
++        uint8_t m[7] = {0xF0, 0x7D, 'F', 'S', 0x0B, fm1bs_pic, 0xF7};
++#else
++        uint8_t m[7] = {0xF0, 0x7D, 'F', 'S', 0x0B, fm1bs_bl, 0xF7};
++#endif
++        if (FM1BS_SEND(m, 7u) == 0)
++            fm1bs_bl_answer = 0;
++    }
++#endif
++#ifdef FM1BS_HELD
++    {   /* a press read and released at once (the main loop was busy, e.g. sending the whole screen): kept down
++         * FM1BS_MIN_PRESS_MS, so the key scan and its debounce always see it */
++        uint32_t c;
++        for (c = 0; c < FM1_NCOL; c++)
++            if (fm1bs_up_due[c] && (uint16_t)((uint16_t)fm1_ms - fm1bs_down_at[c]) >= FM1BS_MIN_PRESS_MS) {
++                fm1bs_held_raw[c] = (uint8_t)(fm1bs_held_raw[c] & ~fm1bs_up_due[c]);
++                fm1bs_up_due[c] = 0;
++            }
++    }
++    if (!(FM1BS_LISTENING)) {
++        uint32_t c;
++        for (c = 0; c < FM1_NCOL; c++)
++            fm1bs_held_raw[c] = 0, fm1bs_up_due[c] = 0;
++    }
++#endif
++}
+diff --git a/firmware/src/fx.c b/firmware/src/fx.c
+index 75fc88c..c9192b4 100644
+--- a/firmware/src/fx.c
++++ b/firmware/src/fx.c
+@@ -928,6 +928,11 @@ static uint32_t units_split(void)
+ }
+ 
+ static int32_t master_cur = -1;                        /* the volume knob, ramped per sample (no zipper) */
++#include "volcap.c"                                    /* MAX VOL, the kid-safe volume cap (volcap.c) */
++static volatile uint16_t vol_cap_g = 4096u;             /* its gain, Q12 (4096: no cap; main.c sets it, 4096 while
++                                                         * a parent sets it, so MASTER is heard as it is) */
++static uint8_t vol_cap_pct = VCAP_OFF;                  /* the cap, 10..100 % of MASTER's travel (100: OFF); kept in the
++                                                         * settings' side record (ui.c side_fill / side_take) */
+ /* ---- TEXTURE (SLOOP 2.6, GLO > TEXTURE): a looping bed under the mix, the glue of lo-fi and ambient tracks, without
+  * taking a track. SRC: a generated noise (no memory, nothing to load) or a user sample slot looped (USR1..4, its first
+  * zone at its own pitch; a looped zone from its loop, else whole), LEVEL, TONE (the DJ filter: left a low-pass, right a
+@@ -1226,7 +1231,8 @@ static void mix_block(int32_t *out, uint32_t n)
+     dust_process(mix_l, mix_r, n);
+     punch_process(mix_l, mix_r, n);
+     djf_process(mix_l, mix_r, n);
+-    m1 = (int32_t)song.master_q12;
++    m1 = vcap_apply((int32_t)song.master_q12, vol_cap_g);   /* MAX VOL: the knob, the editor's LIVE level, anything
++                                                         * that sets the master, scaled here (4096: unchanged) */
+     m0 = master_cur < 0 ? m1 : master_cur;
+     master_cur = m1;
+     if (n > CTL)
 diff --git a/firmware/src/lcd.c b/firmware/src/lcd.c
 index a337a3c..2c032cc 100644
 --- a/firmware/src/lcd.c
@@ -197,10 +810,32 @@ index a337a3c..2c032cc 100644
  /* ST7789V init: reset, then 16-bit colour, scan direction and IPS inversion;
   * voltage and gamma stay at the defaults. Format: cmd, n, n data bytes;
 diff --git a/firmware/src/main.c b/firmware/src/main.c
-index be0702d..8a2c990 100644
+index be0702d..bd7f19d 100644
 --- a/firmware/src/main.c
 +++ b/firmware/src/main.c
-@@ -316,6 +316,9 @@ UI_SMALL static void fm1_main(void)
+@@ -252,6 +252,11 @@ UI_SMALL static void fm1_main(void)
+     }
+     fm1_delay_ms(900);                                  /* (the logo stays a moment) */
+     lcd_fill(0, 0, 240, 240, C_BLACK);
++    if (vol_cap_pct < VCAP_OFF) {                       /* Volume Clamping on: said at power-on, so a quiet FM-1 is no mystery */
++        char b[16];
++        vcap_text(b, vol_cap_pct);
++        ui_message(b);
++    }
+ 
+     healthy_since = fm1_ms;
+     for (;;) {
+@@ -280,7 +285,8 @@ UI_SMALL static void fm1_main(void)
+                     else
+                         k10 = (ed_master - 1u) * 1023u / 126u;
+                 }
+-                song.master_q12 = (k10 * k10) >> 8;            /* 0 .. ~4096 */
++                song.master_q12 = (k10 * k10) >> 8;            /* 0 .. ~4096 (fx.c: MAX VOL scales it) */
++                vcap_service((uint32_t)(knob / 16));           /* ENV + LFO held: set MAX VOL with MASTER */
+             }
+         }
+         {   /* OCT- + OCT+ held 5 s, stopped: enter UBOOT with RAM intact (debug / update); a countdown
+@@ -316,6 +322,9 @@ UI_SMALL static void fm1_main(void)
  #if FELUCCA_OTA
          ed_service();                                   /* web editor SysEx */
          ota_service();                                  /* M-UPGRADE handshake */
@@ -210,6 +845,54 @@ index be0702d..8a2c990 100644
          if (usb.ota_req) {                              /* M-UPGRADE upgrade command */
              usb.ota_req = 0;
              panic_req = (1u << NTRK) - 1u;               /* every track (bit per track) */
+diff --git a/firmware/src/project.c b/firmware/src/project.c
+index 2a893d7..97dc40a 100644
+--- a/firmware/src/project.c
++++ b/firmware/src/project.c
+@@ -764,7 +764,8 @@ typedef struct {
+     uint32_t lights;                               /* SLOOP 2.3: the backlight (panel.c lights_word); appended,
+                                                     * so 2.2 still reads its part (st_load cuts at its size) */
+ } persist_t;
+-_Static_assert(sizeof(side_rec_t) == 80u && sizeof(side_rec_t) <= ST_SIDE_MAX, "the side record: theme, favourites");
++_Static_assert(sizeof(side_rec_t) == 88u && sizeof(side_rec_t) <= ST_SIDE_MAX, "the side record: theme, favourites, MAX VOL");
++_Static_assert(__builtin_offsetof(side_rec_t, vcap) == 80u, "MAX VOL after the 2.7 side record (80 bytes), so 2.7+ reads its own part");
+ static side_rec_t side_out;
+ #define PERSIST_SIZE_V22 __builtin_offsetof(persist_t, lights)   /* the settings as 2.2 wrote them (no lights) */
+ _Static_assert(sizeof(persist_t) == PERSIST_SIZE_V22 + 4u, "lights: the last word, no padding before it");
+@@ -779,6 +780,7 @@ _Static_assert(__builtin_offsetof(persist_t, arrangement) == 48u && sizeof(arr_c
+ #endif
+ #if FELUCCA_FLASH
+ static persist_t persist_saved;
++static uint8_t vcap_saved = VCAP_OFF;              /* MAX VOL as the flash has it (settings_save: written when it differs) */
+ static void dsu_boot(void);
+ #endif
+ 
+@@ -831,6 +833,7 @@ UI_SMALL static void persist_boot(void)                    /* before settings_in
+                 side_rec_t r;
+                 if (st_side_load(OBJ_SETTINGS, &r, sizeof r) == 0)
+                     side_take(&r);
++                vcap_saved = vol_cap_pct;
+             }
+         } else if (n == (int)(8u + sizeof(panel_t)) && p.magic == 0x50455231u) {   /* "PER1": palette, panel */
+             const uint32_t *w = (const uint32_t *)&p;
+@@ -963,6 +966,7 @@ UI_SMALL static int settings_write(const persist_t *p)
+         return -1;
+     dsu_dirty = 0;
+     fav_dirty = 0;
++    vcap_saved = (uint8_t)side_out.vcap.pct;
+     memcpy(midi_saved, mp, sizeof midi_saved);
+     return 0;
+ }
+@@ -1012,7 +1016,8 @@ UI_SMALL static void settings_save(void)
+     {
+         uint8_t mp[MIDI_PART];
+         midi_part_fill(mp);
+-        if (!memcmp(&p, &persist_saved, sizeof p) && !memcmp(mp, midi_saved, sizeof mp) && !fav_dirty)
++        if (!memcmp(&p, &persist_saved, sizeof p) && !memcmp(mp, midi_saved, sizeof mp) && !fav_dirty &&
++            vol_cap_pct == vcap_saved)
+             return;                                /* unchanged: no erase cycle */
+     }
+     if (settings_write(&p) == 0)
 diff --git a/firmware/src/recovery.c b/firmware/src/recovery.c
 index fd712e9..ab9e6da 100644
 --- a/firmware/src/recovery.c
@@ -224,152 +907,6 @@ index fd712e9..ab9e6da 100644
      if (usb.ota_req) {
          usb.ota_req = 0;
          if (flash_ok) ota_session();         /* same validated updater as normal mode */
-diff --git a/firmware/src/usb.c b/firmware/src/usb.c
-index d9a0db8..151aa95 100644
---- a/firmware/src/usb.c
-+++ b/firmware/src/usb.c
-@@ -150,7 +150,9 @@ static uint8_t sx_frame[640];
- static uint32_t sx_pos;
- static volatile uint32_t sx_frame_len;
- static volatile uint8_t sx_ready, sx_collect, sx_busy;
-+#ifndef SXQ
- #define SXQ 64u
-+#endif
- static uint32_t sx_out_q[SXQ];
- static volatile uint32_t so_w, so_r;
- #endif
-@@ -744,6 +746,9 @@ stall:
- }
- 
- /* SysEx assembly: only short commands matter here */
-+#if FM1_BIG_SCREEN
-+int fm1bs_sysex(const uint8_t *m, unsigned n);   /* FM-1 Big Screen, Big Knobs (fm1bs_mirror.c) */
-+#endif
- static void sysex_byte(uint8_t b)
- {
-     static const uint8_t UBOOT_KEY[6] = {0xF0, 0x22, 0x24, 0x35, 0x7D, 0xF7};
-@@ -782,6 +787,10 @@ static void sysex_byte(uint8_t b)
-             ok = usb.sysex[i] == UBOOT_KEY[i];
-         if (ok)
-             usb.uboot_req = 1;
-+#if FM1_BIG_SCREEN
-+        else if (usb.sx_len >= 6u && usb.sx_len <= 8u && usb.sysex[1] == 0x7D && usb.sysex[2] == 'F' && usb.sysex[3] == 'S')
-+            fm1bs_sysex(usb.sysex, usb.sx_len);   /* FM-1 Big Screen hello, Big Knobs */
-+#endif
- #if FELUCCA_OTA
-         else if (usb.sx_len == 6u && usb.sysex[1] == 0x22 && usb.sysex[2] == 0x24 && usb.sysex[3] == 0x35 &&
-                  usb.sysex[4] == 0x7F)
-diff --git a/firmware/src/fm1bs_mirror.c b/firmware/src/fm1bs_mirror.c
-new file mode 100644
-index 0000000..50983b1
---- /dev/null
-+++ b/firmware/src/fm1bs_mirror.c
-@@ -0,0 +1,105 @@
-+/* SPDX-License-Identifier: MIT
-+ * Copyright (c) 2026 Patrick F. Kellogg
-+ *
-+ * FM-1 Big Screen, added to a Felucca-family firmware by aikellogg.com/#/make-big-screen (unofficial build).
-+ * While an app asks (F0 7D 'F' 'S' 00/01 F7, about once a second), every rectangle sent to the LCD (lcd.c) also goes
-+ * out over USB MIDI SysEx, so FM-1 Big Screen (github.com/pfkellogg/fm1-mirror) shows the screen big. screen_mirror.c
-+ * makes the messages; this is the glue: the hello from usb.c sysex_byte, sending through usb.c's SysEx ring without
-+ * ever waiting on it, and the main loop's poll. The firmware's name goes out as the sound's name. With nobody asking it
-+ * does nothing. USB only.
-+ *
-+ * Big Knobs (host -> FM-1): F0 7D 'F' 'S' 04 e n F7 turns encoder e (0 SELECT, 1 ALGORITHM, 2..5 KNOB 1..4, 6 PRESETS)
-+ *   n clicks (7-bit signed: 1..63 clockwise, 127..65 = -1..-63), as if turned by hand;
-+ *   F0 7D 'F' 'S' 06 lo hi F7 sets MASTER (0..1023, lo + hi * 128) until the real knob moves.
-+ * Remote panel (host -> FM-1): F0 7D 'F' 'S' 07 id down F7 presses (down 1) or lets go (0) button or key id (0..13 the
-+ *   buttons, 14..40 the keys F3..G5: FM1_KEYMAP's ids), as a finger would: into the scan before its debounce, so holds
-+ *   and combinations work. Everything held is let go when the app stops asking.
-+ * Key Lights (FM-1 -> host): F0 7D 'F' 'S' 05 k0 k1 k2 k3 b0 b1 [g0 g1 g2 g3 h0 h1] F7, while an app asks: the lit
-+ *   LEDs, keys (bit k = key k, F3 .. G5, 7 bits a byte, k0 first) and buttons (bit i = button id i, 0..13); then, where
-+ *   the firmware has them (FM1BS_GLOW), the softer glows the same way (dim, breathing, mid-level LEDs that aren't fully
-+ *   lit). When they change, at most every 20 ms, and once a second.
-+ */
-+#ifndef FM1BS_SOUND
-+#define FM1BS_SOUND FM1BS_NAME                   /* a firmware with no sound name for us: its own name */
-+#endif
-+#ifndef FM1BS_BUFFER
-+#define FM1BS_BUFFER 6144u
-+#endif
-+#define SM_BUFFER FM1BS_BUFFER
-+#include "screen_mirror.c"
-+
-+static uint16_t fm1bs_row[240];                 /* one row, back in RGB565 order (the LCD's buffers are byte-swapped) */
-+static uint8_t fm1bs_lost;                      /* rows dropped: the whole screen again when there's room */
-+static uint32_t fm1bs_full_at;                  /* the last whole-screen redraw asked for (at most twice a second) */
-+
-+/* One SysEx message into usb.c's ring, or -2 (busy) when it has no room for all of it: never waits */
-+static int fm1bs_wire_send(const uint8_t *m, unsigned n)
-+{
-+    if (!usb.config)
-+        return -1;
-+    if (SXQ - (so_w - so_r) < (n + 2u) / 3u + 1u)
-+        return -2;
-+    return ota_wire_send(m, n) ? -1 : 0;
-+}
-+
-+/* lcd.c: a rectangle about to go to the LCD; px (byte-swapped, stride pixels a row) or, for a fill, NULL and the
-+ * colour c */
-+#ifndef FM1BS_RECT_MS
-+#define FM1BS_RECT_MS 400u   /* longest a single rectangle may hold the screen (a firmware drawing big areas at once: more) */
-+#endif
-+static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c)
-+{
-+    uint32_t r, i, start = fm1_ms;
-+    if (!sm_on() || fm1bs_lost || x >= 240u || y >= 240u)
-+        return;
-+    if (x + w > 240u)
-+        w = 240u - x;
-+    if (y + h > 240u)
-+        h = 240u - y;
-+    for (r = 0; r < h; r++) {
-+        uint32_t t0 = fm1_ms;
-+        if (fm1_ms - start > FM1BS_RECT_MS) {          /* the host isn't keeping up: never hold the screen longer */
-+            fm1bs_lost = 1;
-+            return;
-+        }
-+        for (i = 0; i < w; i++)
-+            fm1bs_row[i] = px ? (uint16_t)((px[r * stride + i] >> 8) | (px[r * stride + i] << 8)) : c;
-+        while (!sm_rows(fm1bs_row, x, y + r, w, 1)) {   /* full: send some, briefly; else the whole screen later */
-+            sm_poll(fm1_ms, fm1bs_wire_send);
-+            if (fm1_ms - t0 > 60u) {
-+                fm1bs_lost = 1;
-+                return;
-+            }
-+        }
-+    }
-+}
-+
-+#define FM1BS_SEND fm1bs_wire_send
-+#define FM1BS_LISTENING sm_name_live
-+#include "fm1bs_panel.c"                         /* Big Knobs, Key Lights, the remote presses */
-+
-+int fm1bs_sysex(const uint8_t *m, unsigned n)
-+{
-+    if (fm1bs_panel_sysex(m, n))
-+        return 1;
-+    return sm_sysex(m, n);
-+}
-+
-+/* main loop: send what's queued; a new viewer (or rows dropped) gets the whole screen redrawn */
-+static void fm1bs_service(void)
-+{
-+    static uint32_t named_at;
-+    sm_poll(fm1_ms, fm1bs_wire_send);
-+    if (fm1_ms - named_at >= 100u) {
-+        named_at = fm1_ms;
-+#ifndef FM1BS_NO_NAME
-+        sm_name(FM1BS_SOUND, fm1_ms, fm1bs_wire_send);   /* the sound playing (or the firmware's name) */
-+#endif
-+    }
-+    fm1bs_panel_service();
-+    if (sm_take_full_request() || (fm1bs_lost && sm_on() && fm1_ms - fm1bs_full_at >= 500u)) {
-+        fm1bs_lost = 0;
-+        fm1bs_full_at = fm1_ms;
-+        fm1bs_redraw();
-+    }
-+}
 diff --git a/firmware/src/screen_mirror.c b/firmware/src/screen_mirror.c
 new file mode 100644
 index 0000000..c511b99
@@ -560,3 +1097,716 @@ index 0000000..06d9113
 +void sm_name(const char *name, uint32_t now_ms, sm_send_fn send);
 +
 +#endif
+diff --git a/firmware/src/ui.c b/firmware/src/ui.c
+index 5d33b97..ed15c14 100644
+--- a/firmware/src/ui.c
++++ b/firmware/src/ui.c
+@@ -893,6 +893,9 @@ typedef struct {
+     uint32_t fmagic;
+     uint16_t fav[FAV_N];
+     uint32_t fcrc;
++    vcap_rec_t vcap;                                /* (SLOOP Big Screen) MAX VOL, after the 2.7 record: an older SLOOP
++                                                     * reads its 80 bytes and never these; its saves leave them erased
++                                                     * (0xFF), read as OFF (volcap.c vcap_take) */
+ } side_rec_t;
+ UI_SMALL static void side_fill(side_rec_t *r)                /* what the settings' side record holds now */
+ {
+@@ -902,6 +905,7 @@ UI_SMALL static void side_fill(side_rec_t *r)                /* what the setting
+     r->fmagic = FAVS_MAGIC;
+     memcpy(r->fav, fav, sizeof fav);
+     r->fcrc = st_crc32(&r->fmagic, 4u + sizeof r->fav);
++    vcap_fill(&r->vcap, vol_cap_pct);
+ }
+ UI_SMALL static void side_take(side_rec_t *r)                /* a side record read back: what checks out (theme, favourites) */
+ {
+@@ -911,6 +915,8 @@ UI_SMALL static void side_take(side_rec_t *r)                /* a side record re
+     }
+     if (r->fmagic == FAVS_MAGIC && r->fcrc == st_crc32(&r->fmagic, 4u + sizeof r->fav))
+         memcpy(fav, r->fav, sizeof fav);
++    vol_cap_pct = (uint8_t)vcap_take(&r->vcap);      /* (MAX VOL: OFF unless the record checks out) */
++    vol_cap_g = (uint16_t)vcap_gain(vol_cap_pct);
+ }
+ /* the PRESETS list: the favourites, then every factory sound by kind, then the user presets */
+ UI_SMALL static uint32_t preset_pos(uint32_t *total)
+diff --git a/firmware/src/ui_input.c b/firmware/src/ui_input.c
+index b25fbbf..9b9b3b3 100644
+--- a/firmware/src/ui_input.c
++++ b/firmware/src/ui_input.c
+@@ -224,6 +224,10 @@ UI_SMALL static void ui_leds(void)
+             ly_lock == LY_PLAY || ((fm1_ms / 300u) & 1u) != 0u || (fm1_in.buttons & ly_bit[ly_lock % LY_COUNT]) != 0u);   /* locked: blinks */
+     led_put(nl, panel.btn[B_PLAY], play_led() || (song.playing && !song.rec && ft_on) ||
+                                       (ci_on && ci_u % BEAT_U < BEAT_U / 4u));   /* (the count-in's beats) */
++    /* (SLOOP Big Screen) Volume Clamping on (volcap.c): PLAY's red LED glows, dim and steady, while PLAY is not lit.
++     * PLAY's LED at its matrix place is the red one (its green one, column 8 row PA5, SLOOP never lights: fm1-base
++     * plat_lights); a glow, not a light: lit or blinking PLAY still means playing / the count-in, as before */
++    led_put(dl, panel.btn[B_PLAY], vol_cap_pct < VCAP_OFF);
+     led_put(nl, panel.btn[B_REC], song.rec != 0u || ft_on || (rec_wait && ((fm1_ms / 125u) & 1u)) ||
+                                      (ui.hold_kind == 1u && ((fm1_ms / 60u) & 1u)));   /* blinks: armed; fast: clearing */
+     if (ui.layer == LY_FX) {                       /* FX: OCT- / OCT+ lit while REV / ECHO THROW (2.6) */
+diff --git a/firmware/src/usb.c b/firmware/src/usb.c
+index d9a0db8..151aa95 100644
+--- a/firmware/src/usb.c
++++ b/firmware/src/usb.c
+@@ -150,7 +150,9 @@ static uint8_t sx_frame[640];
+ static uint32_t sx_pos;
+ static volatile uint32_t sx_frame_len;
+ static volatile uint8_t sx_ready, sx_collect, sx_busy;
++#ifndef SXQ
+ #define SXQ 64u
++#endif
+ static uint32_t sx_out_q[SXQ];
+ static volatile uint32_t so_w, so_r;
+ #endif
+@@ -744,6 +746,9 @@ stall:
+ }
+ 
+ /* SysEx assembly: only short commands matter here */
++#if FM1_BIG_SCREEN
++int fm1bs_sysex(const uint8_t *m, unsigned n);   /* FM-1 Big Screen, Big Knobs (fm1bs_mirror.c) */
++#endif
+ static void sysex_byte(uint8_t b)
+ {
+     static const uint8_t UBOOT_KEY[6] = {0xF0, 0x22, 0x24, 0x35, 0x7D, 0xF7};
+@@ -782,6 +787,10 @@ static void sysex_byte(uint8_t b)
+             ok = usb.sysex[i] == UBOOT_KEY[i];
+         if (ok)
+             usb.uboot_req = 1;
++#if FM1_BIG_SCREEN
++        else if (usb.sx_len >= 6u && usb.sx_len <= 8u && usb.sysex[1] == 0x7D && usb.sysex[2] == 'F' && usb.sysex[3] == 'S')
++            fm1bs_sysex(usb.sysex, usb.sx_len);   /* FM-1 Big Screen hello, Big Knobs */
++#endif
+ #if FELUCCA_OTA
+         else if (usb.sx_len == 6u && usb.sysex[1] == 0x22 && usb.sysex[2] == 0x24 && usb.sysex[3] == 0x35 &&
+                  usb.sysex[4] == 0x7F)
+diff --git a/firmware/src/volcap.c b/firmware/src/volcap.c
+new file mode 100644
+index 0000000..6d854dc
+--- /dev/null
++++ b/firmware/src/volcap.c
+@@ -0,0 +1,103 @@
++/* SPDX-License-Identifier: GPL-3.0-only
++ * Copyright (c) 2026 Patrick F. Kellogg
++ *
++ * Volume Clamping (was MAX VOL), the kid-safe volume cap. A parent holds ENV + LFO (1 s) and turns MASTER to the loudest the FM-1 may
++ * ever play; from then on MASTER's whole travel is scaled onto 0 .. that level (not clipped: the knob still works
++ * all the way, only quieter). MASTER right up while setting = OFF (no cap, the default). Kept in the settings' side
++ * record (ui.c side_rec_t, storage.c st_side): an older SLOOP never reads it; a record an older SLOOP wrote has
++ * these bytes erased (0xFF), and so reads as OFF.
++ *
++ * The cap is a percentage of MASTER's travel, 10 .. 100 (100 = OFF). The knob's gain is quadratic
++ * (main.c: master_q12 = k10^2 >> 8), so a cap of p % is the gain MASTER had at p % of its travel:
++ * vcap_gain(p) = 4096 p^2 / 10000, applied at the one place the master gain meets the mix (fx.c). With MASTER all
++ * the way up the output is then exactly what the parent heard while setting it. Pure helpers here (no hardware):
++ * tests/vol_cap_test.c builds them on the host. */
++#ifndef SLOOP_VOLCAP_C
++#define SLOOP_VOLCAP_C
++#include <stdint.h>
++
++#define VCAP_MIN 10u                     /* never below 10 %: a cap of 0 would look like a broken FM-1 */
++#define VCAP_OFF 100u
++#define VCAP_SNAP 97u                    /* MASTER at 97 % or more while setting: OFF (a pot rarely reads 1023) */
++#define VCAP_MAGIC 0x50414356u           /* "VCAP" */
++
++typedef struct {                         /* 8 bytes after the side record's favourites (ui.c side_rec_t) */
++    uint32_t magic;
++    uint8_t pct, inv, spare[2];          /* inv = ~pct: a check */
++} vcap_rec_t;
++_Static_assert(sizeof(vcap_rec_t) == 8u, "the Volume Clamping record");
++
++/* MASTER's reading (0..1023) as a cap while setting: 10..100, 97 and over = 100 (OFF) */
++static uint32_t vcap_pct_of_k10(uint32_t k10)
++{
++    uint32_t p = (k10 * 100u + 511u) / 1023u;
++    if (p >= VCAP_SNAP)
++        return VCAP_OFF;
++    return p < VCAP_MIN ? VCAP_MIN : p;
++}
++
++/* the gain (Q12, 4096 = unchanged) the master level is multiplied by; anything out of range: OFF */
++static uint32_t vcap_gain(uint32_t pct)
++{
++    if (pct < VCAP_MIN || pct >= VCAP_OFF)
++        return 4096u;
++    return (pct * pct * 4096u + 5000u) / 10000u;
++}
++
++/* the master level (main.c / the editor's LIVE page, Q12) after the cap; g 4096: exactly m */
++static int32_t vcap_apply(int32_t m, uint32_t g)
++{
++    return (int32_t)(((uint32_t)m * g) >> 12);
++}
++
++static void vcap_fill(vcap_rec_t *r, uint32_t pct)
++{
++    r->magic = VCAP_MAGIC;
++    r->pct = (uint8_t)pct;
++    r->inv = (uint8_t)~pct;
++    r->spare[0] = r->spare[1] = 0;
++}
++
++/* a record read back: its cap, or OFF for anything else (erased by an older SLOOP, a 2.7 beta's theme-only
++ * record, damage) */
++static uint32_t vcap_take(const vcap_rec_t *r)
++{
++    if (r->magic != VCAP_MAGIC || (uint8_t)~r->pct != r->inv || r->pct < VCAP_MIN || r->pct > VCAP_OFF)
++        return VCAP_OFF;
++    return r->pct;
++}
++
++/* "VOL CLAMP 45%" / "VOL CLAMP OFF" into b (at least 14 bytes) */
++static void vcap_text(char *b, uint32_t pct)
++{
++    static const char head[] = "VOL CLAMP ";
++    uint32_t i = 0;
++    while (head[i])
++        b[i] = head[i], i++;
++    if (pct >= VCAP_OFF || pct < VCAP_MIN) {
++        b[i++] = 'O', b[i++] = 'F', b[i++] = 'F';
++    } else {
++        if (pct >= 10u)
++            b[i++] = (char)('0' + pct / 10u);
++        b[i++] = (char)('0' + pct % 10u);
++        b[i++] = '%';
++    }
++    b[i] = 0;
++}
++
++/* FM-1 Big Screen's Volume Clamping message (fm1bs_panel.c, FS 0F): the value v it sends (7 bits) as a cap: 10..99 as
++ * it is, 1..9 the lowest (10), 0 and 100..127 OFF */
++static uint32_t vcap_of_app(uint32_t v)
++{
++    v &= 127u;
++    if (v == 0u || v >= VCAP_OFF)
++        return VCAP_OFF;
++    return v < VCAP_MIN ? VCAP_MIN : v;
++}
++
++/* and the cap as the FM-1 reports it: 0 OFF, 10..99 clamping on */
++static uint32_t vcap_report(uint32_t pct)
++{
++    return pct < VCAP_MIN || pct >= VCAP_OFF ? 0u : pct;
++}
++#endif
+diff --git a/firmware/src/volcap_ui.c b/firmware/src/volcap_ui.c
+new file mode 100644
+index 0000000..a0f4a1a
+--- /dev/null
++++ b/firmware/src/volcap_ui.c
+@@ -0,0 +1,68 @@
++/* SPDX-License-Identifier: GPL-3.0-only
++ * Copyright (c) 2026 Patrick F. Kellogg
++ *
++ * Volume Clamping's buttons (MAX VOL before; the cap itself: volcap.c, applied in fx.c). After ui_input.c (panel, ui_say, settings_later),
++ * before main.c, which calls vcap_service from the MASTER read; tests/vol_cap_test.c drives it on the host. */
++/* Volume Clamping, the kid-safe volume cap (volcap.c): hold ENV + LFO 1 s and the screen shows the cap; still holding
++ * them, turn MASTER and the cap follows it ("VOL CLAMP 45%"), heard as MASTER plays it (no cap while setting); let go: kept
++ * (saved with the settings once stopped and quiet). MASTER right up (97 %+) = OFF. ENV and LFO are the only two
++ * buttons with nothing on a hold (no layer, no lock: GLO / SEQ / FX + HOME lock a layer, OCT- + OCT+ is octave 0 then
++ * UPDATE MODE in 5 s, REC held clears a track, HOME held opens the menu), and the cap changes only when MASTER moves
++ * by 4 % while both have been held for 1 s: two buttons pressed by chance, or the knob turned alone, change nothing.
++ * k10: MASTER as read (0..1023, smoothed), not the editor's LIVE level */
++UI_SMALL static void vcap_service(uint32_t k10)
++{
++    static uint32_t t0, k_at = 0xFFFFu, setting, pend, shown_at;
++    uint32_t both = (1u << panel.btn[B_ENV]) | (1u << panel.btn[B_LFO]);
++    char b[16];
++    if ((fm1_in.buttons & both) != both || ui.menu) {
++        if (setting) {                                  /* let go: the new cap */
++            vol_cap_pct = (uint8_t)pend;
++            vcap_text(b, pend);
++            ui_say(b, pend < VCAP_OFF ? " SET" : "");
++            settings_later = 1;                         /* (project.c: written once stopped and quiet) */
++        }
++        if (setting || k_at != 0xFFFFu)
++            vol_cap_g = (uint16_t)vcap_gain(vol_cap_pct);
++        setting = 0;
++        k_at = 0xFFFFu;
++        t0 = fm1_ms;
++        return;
++    }
++    if (fm1_ms - t0 < 1000u)
++        return;
++    if (k_at == 0xFFFFu) {                              /* held 1 s: where MASTER is now */
++        k_at = k10;
++        pend = vol_cap_pct;
++        shown_at = fm1_ms - 1000u;
++    }
++    if (!setting && (k10 + 40u < k_at || k10 > k_at + 40u)) {
++        setting = 1;                                    /* MASTER turned: the cap follows it, heard uncapped */
++        vol_cap_g = 4096u;
++    }
++    if (setting && vcap_pct_of_k10(k10) != pend) {
++        pend = vcap_pct_of_k10(k10);
++        shown_at = fm1_ms - 1000u;
++    }
++    if (fm1_ms - shown_at >= 250u) {                    /* the cap on the screen while they are held */
++        shown_at = fm1_ms;
++        vcap_text(b, pend);
++        ui_message(b);
++    }
++}
++
++/* Volume Clamping set from FM-1 Big Screen (fm1bs_panel.c: F0 7D 'F' 'S' 0F v F7, taken in the main loop): v as
++ * vcap_of_app reads it, kept like a cap set with the buttons (on the screen "VOL CLAMP 45% SET" / "VOL CLAMP OFF",
++ * saved once stopped and quiet). The same value again: nothing (no message, no write) */
++UI_SMALL static void vcap_from_app(uint32_t v)
++{
++    uint32_t p = vcap_of_app(v);
++    char b[16];
++    if (p == vol_cap_pct)
++        return;
++    vol_cap_pct = (uint8_t)p;
++    vol_cap_g = (uint16_t)vcap_gain(p);
++    vcap_text(b, p);
++    ui_say(b, p < VCAP_OFF ? " SET" : "");
++    settings_later = 1;
++}
+diff --git a/tests/editor_host.c b/tests/editor_host.c
+index 6d37989..94ec374 100644
+--- a/tests/editor_host.c
++++ b/tests/editor_host.c
+@@ -74,6 +74,7 @@ static uint32_t scope_w;
+                              FL_IN(off, n, FL_FM6_LO, FL_FM6_HI) || FL_IN(off, n, FL_USR4_LO, FL_USR4_HI))
+ #define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI))
+ #define FL_FAR(fn) fn
++#include "../firmware/hal/fm1_flash_id.h"           /* FL_JEDEC_OK (2.8.5: project.c persist_boot) */
+ static uint32_t fl_erases, fl_progs, fl_bad;          /* counters; fl_bad: a refused (out of range) access */
+ static int fl_fail_at = -1;                           /* > 0: the n-th program from now fails (a torn write) */
+ static uint32_t fl_jedec_ram(void) { return 0x856014u; }
+diff --git a/tests/run_tests.sh b/tests/run_tests.sh
+index 02d813d..c1bfa25 100644
+--- a/tests/run_tests.sh
++++ b/tests/run_tests.sh
+@@ -68,6 +68,9 @@ run "SLOOP Pro #4: a note fading out keeps 16-bit resolution (DAC, MASTER 2048,
+ $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/knob_walk_test" tests/knob_walk_test.c -lm
+ run "every page, HOME, REC READY: a knob turned alone changes one value (sloop-pro #6: REC READY K3 not K2 too)" "$OUT/knob_walk_test" "$OUT"
+ 
++$CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/vol_cap_test" tests/vol_cap_test.c -lm
++run "Volume Clamping (kid-safe cap): the mapping, older settings read as OFF, saved / read back, ENV + LFO + MASTER, the app (FS 0F), PLAY glows red, the codec's level" "$OUT/vol_cap_test"
++
+ $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/drumkit_test" tests/drumkit_test.c -lm
+ run "synthesised drum kits: every kit x sound bounded, audible, finite, levels, cost" "$OUT/drumkit_test" "$OUT/drum-kits.wav" "$OUT/drum-kits.txt"
+ $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/userkit_test" tests/userkit_test.c -lm
+diff --git a/tests/vol_cap_test.c b/tests/vol_cap_test.c
+new file mode 100644
+index 0000000..4531346
+--- /dev/null
++++ b/tests/vol_cap_test.c
+@@ -0,0 +1,417 @@
++/* SPDX-License-Identifier: GPL-3.0-only
++ * Copyright (c) 2026 Patrick F. Kellogg */
++/* Volume Clamping (MAX VOL before), the kid-safe volume cap (firmware/src/volcap.c, volcap_ui.c, fx.c, the settings' side record in ui.c /
++ * project.c), on the host with the real storage.c / project.c on a RAM image of the NOR (tests/editor_host.c):
++ *   the mapping   OFF changes nothing (every master level exactly), MASTER right up under a cap = the level MASTER had
++ *                 at the cap's position, monotonic, never below 10 %, 97 %+ snaps to OFF; the screen's text
++ *   the settings  an empty flash: OFF; a settings object an older SLOOP wrote (its 80-byte side record, the rest
++ *                 erased): OFF and its favourites kept; a cap saved and read back at power-on; written only when it
++ *                 changed; a damaged record: OFF
++ *   the buttons   ENV alone, a short hold, a hold without turning, the menu: no change; ENV + LFO held 1 s and MASTER
++ *                 turned: the cap follows (heard uncapped meanwhile), kept on release, saved once stopped; MASTER right
++ *                 up: OFF
++ *   the sound     a note at MASTER full under a 45 % cap is as loud as at MASTER 45 % without one (mix_block, the codec)
++ *   the app       FM-1 Big Screen's FS 0F (fm1bs_panel.c, as felucca.c builds it): set, ask, the answer, the cap said
++ *                 again when it changes (the buttons too), only while an app listens; other FS messages untouched
++ *   the LED       on: PLAY's red LED glows (the dim layer) while stopped, lit as before while playing; off: no glow
++ * Exit status: failed checks. */
++#include "editor_host.c"
++#include "../firmware/src/volcap_ui.c"
++
++/* fm1bs_panel.c as felucca.c builds it (Volume Clamping), its sending caught here */
++static uint8_t sent[16][8];
++static unsigned n_sent, sent_len[16];
++static int app_listening, wire_busy;
++static int test_send(const uint8_t *m, unsigned n)
++{
++    if (wire_busy)
++        return -2;
++    if (n_sent < 16u && n <= 8u) {
++        memcpy(sent[n_sent], m, n);
++        sent_len[n_sent] = n;
++    }
++    n_sent++;
++    return 0;
++}
++#define FM1BS_SEND test_send
++#define FM1BS_LISTENING app_listening
++#define FM1BS_NO_KNOBS
++#define FM1BS_NO_LIGHTS
++#define FM1BS_VOLCLAMP 1
++#define FM1BS_VOLCLAMP_GET() vcap_report(vol_cap_pct)
++#define FM1BS_VOLCLAMP_SET(v) vcap_from_app(v)
++#include "../firmware/src/fm1bs_panel.c"
++
++static int said(unsigned i, uint32_t v)                  /* message i sent was F0 7D 'F' 'S' 0F v F7 */
++{
++    static const uint8_t h[5] = {0xF0, 0x7D, 'F', 'S', 0x0F};
++    return i < n_sent && sent_len[i] == 7u && !memcmp(sent[i], h, 5) && sent[i][5] == v && sent[i][6] == 0xF7;
++}
++static int app_msg(const uint8_t *m, unsigned n)          /* as usb.c hands it over, then a main-loop pass */
++{
++    int r = fm1bs_panel_sysex(m, n);
++    fm1bs_panel_service();
++    return r;
++}
++static int play_glow(void)                                /* PLAY's LED in the dim layer, and lit */
++{
++    uint8_t q = led_pos[panel.btn[B_PLAY]];
++    return (fm1_led_dim[q >> 3] >> (q & 7u) & 1u) | (fm1_led[q >> 3] >> (q & 7u) & 1u) << 1;
++}
++
++static int fails;
++static void check(int c, const char *what) { printf("vol_cap: %-96s %s\n", what, c ? "ok" : "FAIL"); fails += !c; }
++
++static uint32_t bit(uint32_t b) { return 1u << panel.btn[b]; }
++
++/* an older SLOOP's save: the same settings object, its side record 80 bytes (theme + favourites), nothing after */
++static void save_as_older(void)
++{
++    persist_t p;
++    persist_fill(&p);
++    side_fill(&side_out);
++    st_side = &side_out;
++    st_side_len = 80u;
++    st_save3(OBJ_SETTINGS, &p, sizeof p, &dsu, sizeof dsu, 0, 0);
++    st_side = 0;
++}
++
++static void power_on(void)                                /* the RAM as after a power-off, then the boot's read */
++{
++    vol_cap_pct = 77;                                     /* (garbage: the boot must set it) */
++    vol_cap_g = 1234;
++    persist_boot();
++}
++
++/* the peak of the codec's output for a held sine at master level m with cap gain g */
++static int32_t peak_at(uint32_t m, uint32_t g)
++{
++    static int32_t o[2 * CTL];
++    track_t *t = &trk[0];
++    uint32_t b, i;
++    int32_t pk = 0;
++    host_tracks_init();
++    for (i = 0; i < NVOICE; i++)
++        memset(&t->v[i], 0, sizeof t->v[i]);
++    t->nmono = 0, t->mono_note = 0;
++    host_preset(t, 0, 3);
++    t->p[P_E0] = 3, t->p[P_E1] = 0, t->p[P_E2] = 0, t->p[P_E3] = 0, t->p[P_E4] = 127, t->p[P_E5] = 0;
++    t->p[P_E6] = 0, t->p[P_DIST] = 0, t->p[P_ED_PIT] = 0;
++    t->p[P_ATK] = 0, t->p[P_DEC] = 127, t->p[P_SUS] = 127, t->p[P_REL] = 60;
++    t->p[P_CHOR] = t->p[P_DLY] = t->p[P_REV] = 0;
++    song.master_q12 = m;
++    vol_cap_g = (uint16_t)g;
++    master_cur = -1;
++    for (b = 0; b < 4; b++)
++        mix_block(o, CTL);
++    trk_note_on(t, 60, 100);
++    for (b = 0; b < 400; b++) {
++        mix_block(o, CTL);
++        if (b > 200)
++            for (i = 0; i < 2 * CTL; i++)
++                if (o[i] > pk || -o[i] > pk)
++                    pk = o[i] > 0 ? o[i] : -o[i];
++    }
++    trk_note_off(t, 60);
++    for (b = 0; b < 400; b++)
++        mix_block(o, CTL);
++    vol_cap_g = 4096u;
++    return pk;
++}
++
++int main(void)
++{
++    char b[24];
++    uint32_t k, p;
++    int ok;
++
++    /* ---- the mapping */
++    ok = vcap_gain(VCAP_OFF) == 4096u;
++    for (k = 0; k <= 4200u; k++)
++        ok &= vcap_apply((int32_t)k, vcap_gain(VCAP_OFF)) == (int32_t)k;
++    check(ok, "OFF (100 %): every master level 0..4200 exactly as it was (no change for anyone who never sets it)");
++    ok = 1;
++    for (p = VCAP_MIN; p < VCAP_OFF; p++) {
++        uint32_t kp = p * 1023u / 100u, want = (kp * kp) >> 8;
++        int32_t got = vcap_apply((int32_t)((1023u * 1023u) >> 8), vcap_gain(p));
++        ok &= got >= (int32_t)want - 12 && got <= (int32_t)want + 12;
++        ok &= vcap_gain(p) > vcap_gain(p - 1u) || p == VCAP_MIN;
++    }
++    check(ok, "a cap of p %: MASTER right up gives the level MASTER had at p % of its travel (within 12 / 4096), monotonic");
++    ok = 1;
++    for (k = 0; k < 1023u; k++)
++        ok &= vcap_apply((int32_t)((k * k) >> 8), vcap_gain(45)) <= vcap_apply((int32_t)(((k + 1) * (k + 1)) >> 8), vcap_gain(45));
++    check(ok, "scaled, not clipped: under a cap the level still rises over MASTER's whole travel");
++    check(vcap_pct_of_k10(0) == VCAP_MIN && vcap_pct_of_k10(40) == VCAP_MIN && vcap_pct_of_k10(460) == 45u &&
++          vcap_pct_of_k10(980) == 96u && vcap_pct_of_k10(992) == VCAP_OFF && vcap_pct_of_k10(1023) == VCAP_OFF,
++          "MASTER's reading as a cap: never below 10 %, 460 = 45 %, 97 % and up = OFF");
++    vcap_text(b, 45);
++    ok = !strcmp(b, "VOL CLAMP 45%");
++    vcap_text(b, 10);
++    ok &= !strcmp(b, "VOL CLAMP 10%");
++    vcap_text(b, 100);
++    ok &= !strcmp(b, "VOL CLAMP OFF");
++    vcap_text(b, 99);
++    ok &= !strcmp(b, "VOL CLAMP 99%") && strlen("VOL CLAMP 99% SET") < sizeof ui.msg;
++    check(ok, "the screen: VOL CLAMP 45% / VOL CLAMP 10% / VOL CLAMP OFF (and VOL CLAMP 99% SET fits ui.msg)");
++
++    /* ---- the settings */
++    harness_init();
++    check(vol_cap_pct == VCAP_OFF && vol_cap_g == 4096u, "an empty flash (a first install): OFF");
++    for (k = 0; k < FAV_N; k++) fav[k] = FAV_NONE;
++    fav[0] = 7, fav[1] = 9;
++    vol_cap_pct = 45;                                     /* (in RAM only: an older SLOOP never writes it) */
++    save_as_older();
++    for (k = 0; k < FAV_N; k++) fav[k] = FAV_NONE;
++    power_on();
++    check(vol_cap_pct == VCAP_OFF && vol_cap_g == 4096u && fav[0] == 7 && fav[1] == 9,
++          "settings an older SLOOP wrote (an 80-byte side record, the rest erased): OFF, its favourites kept");
++    vol_cap_pct = 45;
++    k = fl_erases;
++    settings_save();
++    ok = fl_erases > k;
++    power_on();
++    ok &= vol_cap_pct == 45u && vol_cap_g == vcap_gain(45) && fav[0] == 7 && fav[1] == 9;
++    check(ok, "a cap of 45 % saved (the settings written because it changed) and read back at power-on, favourites too");
++    k = fl_erases;
++    settings_save();
++    check(fl_erases == k, "nothing changed: no flash write");
++    {   /* damaged: the check byte */
++        st_hdr_t h;
++        int c = st_current(OBJ_SETTINGS, &h);
++        nor[st_sector(OBJ_SETTINGS, (uint32_t)c) + ST_SIDE_OFF + 80u + 5u] ^= 0x10u;   /* (inv: bits only cleared) */
++        power_on();
++        check(c >= 0 && vol_cap_pct == VCAP_OFF && vol_cap_g == 4096u && fav[0] == 7, "a damaged Volume Clamping record: OFF (the favourites still read)");
++    }
++    vol_cap_pct = 45;
++    save_as_older();                                     /* an older SLOOP installed again over it: it saves */
++    power_on();
++    check(vol_cap_pct == VCAP_OFF, "back to an older SLOOP and its save: the cap is forgotten (OFF), nothing else breaks");
++
++    /* ---- the buttons (as main.c calls it: every pass, MASTER's reading) */
++    harness_init();
++    ui.menu = 0;
++    fm1_in.buttons = 0;
++    settings_later = 0;
++#define RUN(ms, kk) do { uint32_t e_ = fm1_ms + (ms); while (fm1_ms < e_) { vcap_service(kk); fm1_ms += 4; } } while (0)
++    RUN(100, 1023);
++    fm1_in.buttons = bit(B_ENV);                        /* ENV alone, MASTER turned */
++    RUN(1500, 1023);
++    RUN(500, 300);
++    fm1_in.buttons = 0;
++    RUN(100, 300);
++    check(vol_cap_pct == VCAP_OFF && vol_cap_g == 4096u && !settings_later, "ENV alone held and MASTER turned: nothing");
++    fm1_in.buttons = bit(B_ENV) | bit(B_LFO);           /* both, but MASTER turned before 1 s */
++    RUN(500, 300);
++    RUN(400, 700);
++    fm1_in.buttons = 0;
++    RUN(100, 700);
++    check(vol_cap_pct == VCAP_OFF && !settings_later, "ENV + LFO held under 1 s while MASTER turns: nothing");
++    fm1_in.buttons = bit(B_ENV) | bit(B_LFO);           /* both held 1.5 s, MASTER left alone: the cap shown */
++    ui.msg_t = 0;
++    RUN(1500, 700);
++    ok = ui.msg_t && !strcmp(ui.msg, "VOL CLAMP OFF");
++    RUN(500, 715);                                     /* (a pot's jitter: under 4 %) */
++    fm1_in.buttons = 0;
++    RUN(100, 715);
++    check(ok && vol_cap_pct == VCAP_OFF && !settings_later, "ENV + LFO held without turning MASTER: VOL CLAMP OFF shown, nothing changes");
++    fm1_in.buttons = bit(B_ENV) | bit(B_LFO);
++    ui.menu = 1;
++    RUN(1500, 1023);
++    RUN(500, 460);
++    fm1_in.buttons = 0;
++    ui.menu = 0;
++    RUN(100, 460);
++    check(vol_cap_pct == VCAP_OFF && !settings_later, "in the HOME menu: nothing");
++    vol_cap_pct = VCAP_OFF;                             /* set it: held 1 s, MASTER from the top down to 45 % */
++    fm1_in.buttons = bit(B_ENV) | bit(B_LFO);
++    RUN(1200, 1023);
++    for (k = 1023; k > 460; k -= 3) {
++        vcap_service(k);
++        fm1_ms += 4;
++    }
++    RUN(600, 460);
++    ok = vol_cap_g == 4096u && !strcmp(ui.msg, "VOL CLAMP 45%") && vol_cap_pct == VCAP_OFF;
++    fm1_in.buttons = bit(B_LFO);                        /* ENV let go first */
++    RUN(100, 460);
++    fm1_in.buttons = 0;
++    RUN(100, 460);
++    check(ok, "ENV + LFO held 1 s, MASTER turned to 45 %: VOL CLAMP 45% on the screen, heard uncapped while setting");
++    check(vol_cap_pct == 45u && vol_cap_g == vcap_gain(45) && settings_later && !strcmp(ui.msg, "VOL CLAMP 45% SET"),
++          "let go: the cap is 45 % (VOL CLAMP 45% SET), to be saved");
++    for (k = 0; k < 700; k++) {                         /* stopped and quiet: written (project.c sections_flush) */
++        ui_frame();
++        vcap_service(460);
++    }
++    power_on();
++    check(vol_cap_pct == 45u && vol_cap_g == vcap_gain(45), "saved once stopped and quiet: 45 % after a power-off");
++    fm1_in.buttons = bit(B_ENV) | bit(B_LFO);           /* clear it: MASTER right up */
++    RUN(1200, 460);
++    for (k = 460; k < 1023; k += 3) {
++        vcap_service(k);
++        fm1_ms += 4;
++    }
++    RUN(300, 1023);
++    fm1_in.buttons = 0;
++    RUN(100, 1023);
++    check(vol_cap_pct == VCAP_OFF && vol_cap_g == 4096u && !strcmp(ui.msg, "VOL CLAMP OFF"), "MASTER right up while setting: VOL CLAMP OFF");
++    for (k = 0; k < 700; k++)
++        ui_frame();
++    power_on();
++    check(vol_cap_pct == VCAP_OFF, "OFF saved: OFF after a power-off");
++
++    {   /* from the Big Screen app (factory glue, fm1bs_panel.c): 07 presses ENV (id 4) and LFO (id 5) go through the key
++         * scan into fm1_in.buttons like real presses, and 06 sets MASTER in one jump (fm1_adc_read returns it), smoothed
++         * by main.c's IIR (knob += (a * 16 - knob) / 8) before vcap_service: the whole cap set with no hands on the FM-1 */
++        int32_t knob = 1023 * 16, a = 1023;
++        check(panel.btn[B_ENV] == 4u && panel.btn[B_LFO] == 5u, "the app's ids: ENV = 4, LFO = 5 (the default panel)");
++        fm1_in.buttons = (1u << 4) | (1u << 5);
++        for (k = 0; k < 2000u; k++) {
++            if (k == 400u) a = 300;                       /* an 06 at 1.6 s: MASTER 300 (29 %) */
++            knob += (a * 16 - knob) / 8;
++            vcap_service((uint32_t)(knob / 16));
++            fm1_ms += 4;
++        }
++        ok = vol_cap_g == 4096u && !strcmp(ui.msg, "VOL CLAMP 29%");
++        fm1_in.buttons = 0;
++        RUN(100, 300);
++        check(ok && vol_cap_pct == 29u && vol_cap_g == vcap_gain(29),
++              "from the app: 07 ENV + LFO down, then 06 MASTER 300: VOL CLAMP 29% shown, kept on 07 up");
++        fm1_in.buttons = (1u << 4) | (1u << 5);
++        RUN(1200, 300);
++        RUN(400, 1023);                                  /* an 06 of 1023: OFF */
++        fm1_in.buttons = 0;
++        RUN(100, 1023);
++        check(vol_cap_pct == VCAP_OFF, "from the app: 06 MASTER 1023 while held clears it (VOL CLAMP OFF)");
++    }
++
++    /* ---- FM-1 Big Screen's Volume Clamping message (FS 0F) */
++    ok = vcap_of_app(0) == VCAP_OFF && vcap_of_app(127) == VCAP_OFF && vcap_of_app(100) == VCAP_OFF &&
++         vcap_of_app(126) == VCAP_OFF && vcap_of_app(1) == VCAP_MIN && vcap_of_app(9) == VCAP_MIN &&
++         vcap_of_app(10) == 10u && vcap_of_app(33) == 33u && vcap_of_app(99) == 99u && vcap_of_app(0x80u | 33u) == 33u;
++    ok &= vcap_report(VCAP_OFF) == 0u && vcap_report(33) == 33u && vcap_report(10) == 10u && vcap_report(99) == 99u &&
++          vcap_report(0) == 0u && vcap_report(200) == 0u;
++    check(ok, "the app's value as a cap (10..99 as is, 1..9 = 10, 0 and 100..127 OFF) and the report (0 OFF, else the %)");
++    harness_init();
++    ui.menu = 0;
++    fm1_in.buttons = 0;
++    fm1_ms += 5000u;
++    vcap_service(1023);
++    fm1bs_panel_service();                                /* (the first pass: nobody listening, nothing said) */
++    check(n_sent == 0u && vol_cap_pct == VCAP_OFF, "no app listening: nothing sent");
++    {
++        static const uint8_t ask[6] = {0xF0, 0x7D, 'F', 'S', 0x0F, 0xF7};
++        static const uint8_t set33[7] = {0xF0, 0x7D, 'F', 'S', 0x0F, 33, 0xF7};
++        static const uint8_t set33b[7] = {0xF0, 0x7D, 'F', 'S', 0x0F, 33, 0xF7};
++        static const uint8_t set5[7] = {0xF0, 0x7D, 'F', 'S', 0x0F, 5, 0xF7};
++        static const uint8_t off0[7] = {0xF0, 0x7D, 'F', 'S', 0x0F, 0, 0xF7};
++        static const uint8_t off127[7] = {0xF0, 0x7D, 'F', 'S', 0x0F, 127, 0xF7};
++        static const uint8_t bad8[8] = {0xF0, 0x7D, 'F', 'S', 0x0F, 33, 0, 0xF7};
++        static const uint8_t hello[6] = {0xF0, 0x7D, 'F', 'S', 0x00, 0xF7};
++        uint32_t e0;
++        n_sent = 0;
++        settings_later = 0;
++        ok = app_msg(ask, 6) == 1 && n_sent == 1u && said(0, 0) && vol_cap_pct == VCAP_OFF && !settings_later;
++        check(ok, "asked (F0 7D 'F' 'S' 0F F7): answers 0F 00 (OFF), changes nothing");
++        app_listening = 1;
++        n_sent = 0;
++        ui.msg_t = 0;
++        ok = app_msg(set33, 7) == 1 && vol_cap_pct == 33u && vol_cap_g == vcap_gain(33) && settings_later &&
++             !strcmp(ui.msg, "VOL CLAMP 33% SET") && n_sent == 1u && said(0, 33);
++        fm1bs_panel_service();
++        check(ok && n_sent == 1u, "set to 33 % (0F 21): clamped, VOL CLAMP 33% SET on the screen, to be saved, answered 0F 21 once");
++        for (k = 0; k < 700; k++)                         /* stopped and quiet: written */
++            ui_frame();
++        power_on();
++        check(vol_cap_pct == 33u && vol_cap_g == vcap_gain(33), "set from the app: saved, 33 % after a power-off");
++        settings_later = 0;
++        n_sent = 0;
++        e0 = fl_erases;
++        ok = app_msg(set33b, 7) == 1 && !settings_later && n_sent == 1u && said(0, 33);
++        for (k = 0; k < 700; k++)
++            ui_frame();
++        check(ok && fl_erases == e0, "the same 33 % again: answered, no message, no flash write");
++        n_sent = 0;
++        ok = app_msg(set5, 7) == 1 && vol_cap_pct == VCAP_MIN && said(0, 10);
++        check(ok, "5 % asked: the lowest, 10 % (answered 0F 0A)");
++        n_sent = 0;
++        ok = app_msg(off0, 7) == 1 && vol_cap_pct == VCAP_OFF && vol_cap_g == 4096u && !strcmp(ui.msg, "VOL CLAMP OFF") && said(0, 0);
++        app_msg(set33, 7);
++        n_sent = 0;
++        ok &= app_msg(off127, 7) == 1 && vol_cap_pct == VCAP_OFF && said(0, 0);
++        check(ok, "0 and 127: OFF (VOL CLAMP OFF, answered 0F 00)");
++        n_sent = 0;
++        wire_busy = 1;                                    /* usb.c's ring full: the answer waits, never lost */
++        app_msg(set33, 7);
++        ok = n_sent == 0u && vol_cap_pct == 33u;
++        wire_busy = 0;
++        fm1bs_panel_service();
++        check(ok && n_sent == 1u && said(0, 33), "the ring full: the answer goes at the next pass");
++        n_sent = 0;
++        ok = app_msg(bad8, 8) == 0 && app_msg(hello, 6) == 0 && n_sent == 0u && vol_cap_pct == 33u;
++        check(ok, "another length, a hello: not taken (the screen mirror's), nothing said");
++        /* the buttons on the FM-1 change it: the app hears it */
++        n_sent = 0;
++        fm1_in.buttons = bit(B_ENV) | bit(B_LFO);
++        for (k = 0; k < 300u; k++) { vcap_service(460); fm1bs_panel_service(); fm1_ms += 4; }
++        for (k = 460; k > 200; k -= 3) { vcap_service(k); fm1bs_panel_service(); fm1_ms += 4; }
++        for (k = 0; k < 100u; k++) { vcap_service(200); fm1bs_panel_service(); fm1_ms += 4; }
++        ok = n_sent == 0u;                                /* (while held: the old cap is still the cap) */
++        fm1_in.buttons = 0;
++        for (k = 0; k < 25u; k++) { vcap_service(200); fm1bs_panel_service(); fm1_ms += 4; }
++        check(ok && vol_cap_pct == 20u && n_sent == 1u && said(0, 20),
++              "set with ENV + LFO + MASTER on the FM-1: the app is told once, on letting go (0F 14)");
++        app_listening = 0;                                /* nobody listening: changes are not said ... */
++        n_sent = 0;
++        app_msg(off0, 7);                                 /* (a set is always answered) */
++        ok = n_sent == 1u && said(0, 0);
++        vol_cap_pct = 45;
++        fm1bs_panel_service();
++        ok &= n_sent == 1u;
++        app_listening = 1;                                /* ... until one listens again */
++        fm1bs_panel_service();
++        check(ok && n_sent == 2u && said(1, 45), "a change while no app listens: said when one does");
++    }
++
++    /* ---- the LED: PLAY's red one glows while clamping is on. (The host's FM1_KEYMAP is empty: PLAY, id 12, put where
++     * hal/fm1_input.h has it, column 10 row PA6, its red LED; column 8 row PA5, its green one, has no key) */
++    harness_init();
++    ui.menu = 0;
++    song.playing = 0;
++    ui_leds();                                            /* (its first call fills led_pos) */
++    led_pos[panel.btn[B_PLAY]] = (uint8_t)(10u << 3 | 2u);
++    vol_cap_pct = 33;
++    ui_leds();
++    ok = panel.btn[B_PLAY] == 12u && play_glow() == 1;
++    vol_cap_pct = VCAP_OFF;
++    ui_leds();
++    ok &= play_glow() == 0;
++    check(ok, "stopped: PLAY (id 12) glows (the dim layer, not lit) while clamping is on, nothing while OFF");
++    vol_cap_pct = 33;
++    song.playing = 1;
++    {
++        uint32_t lit = 0, right = 1, c;
++        for (c = 0; c < BEAT_U; c += BEAT_U / 16u) {     /* through a beat: PLAY flashes as before */
++            clk_pos = c;
++            ui_leds();
++            right &= ((play_glow() >> 1) & 1) == (play_led() != 0);
++            lit += (play_glow() >> 1) & 1;
++        }
++        check(right && lit > 0 && lit < 16u, "playing: PLAY flashes on the beats as before (the glow only between them)");
++    }
++    song.playing = 0;
++    vol_cap_pct = VCAP_OFF;
++
++    /* ---- the sound */
++    {
++        int32_t k45 = (int32_t)peak_at((460u * 460u) >> 8, 4096u);
++        int32_t full_cap = (int32_t)peak_at((1023u * 1023u) >> 8, vcap_gain(45));
++        int32_t full = (int32_t)peak_at((1023u * 1023u) >> 8, 4096u);
++        printf("vol_cap: peak at MASTER 45 %% %d, MASTER full under a 45 %% cap %d, MASTER full uncapped %d\n", k45, full_cap, full);
++        check(k45 > 500 && full_cap >= k45 * 97 / 100 && full_cap <= k45 * 103 / 100,
++              "the codec: MASTER full under a 45 % cap as loud as MASTER at 45 % without one (+-3 %)");
++        check(full > full_cap * 4, "and well under MASTER full without the cap (the speaker spared)");
++    }
++    printf("vol_cap: %s\n", fails ? "FAILED" : "all ok");
++    return fails;
++}
