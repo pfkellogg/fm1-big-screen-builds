@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index d16f0a7..1004212 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # FLOOR's build settings (tools/build.py)
+ name = "FLOOR"              # APP_NAME is in app.h; this names the build's files
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_2571"          # package identity (FLOOR's own): dev builds end 00, releases XXYYZZ
+ usb_manufacturer = "FLOOR"
+ usb_product = "FLOOR FM-1"
+diff --git a/firmware.json b/firmware.json
+index f48c3bb..98f05bc 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader"]
++    "features": ["usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base by Charles Vestal and felucca-bsp by Hügelton Instruments."
+ }
