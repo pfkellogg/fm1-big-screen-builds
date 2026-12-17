@@ -1,0 +1,67 @@
+diff --git a/app/app.h b/app/app.h
+index dde783a..6958ade 100644
+--- a/app/app.h
++++ b/app/app.h
+@@ -1,3 +1,11 @@
++/* FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's mirror turned on (fm1.toml mirror = true), its
++ * buffers smaller so it fits: the send ring and the row segments (device/mirror.c) */
++#ifndef MRQ
++#define MRQ 1536u
++#endif
++#ifndef MR_SEGW
++#define MR_SEGW 240u
++#endif
+ /* SPDX-License-Identifier: MPL-2.0
+  * WAREHOUSE PLANET: a sound-design firmware for the M-VAVE FM-1, on fm1-base.
+  * This header is the app's half of the contract with the platform (device/unity.c, host/plat_host.c). */
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 62e61a4..121ed42 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,7 @@
+ # WAREHOUSE PLANET's build settings (fm1-base tools/build.py)
+ name = "WAREHOUSE-PLANET"
++usb_console = false                # FM-1 Big Screen squeeze: room for the mirror
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_6157"        # package identity: dev FM-1_615700, releases FM-1_6157XXYYZZ (57 was taken on the Firmware Hub, 2026-12-14)
+ usb_manufacturer = "Warehouse Planet"
+ usb_product = "WAREHOUSE PLANET"
+@@ -8,7 +10,7 @@ app_end = 0x9F000                 # a bigger app slot: 48 KiB more code (mascots
+ cpu2 = true                         # the second core renders half the voices
+ cpu2_fallback = true                # if it fails: one core until power-off, no restart
+ companion = true                    # the Warehouser Companion app: sounds, recipes, songs, samples, mascots as files (companion.h)
+-usb_audio_channels = 10             # USB audio: the master on 1-2, the four tracks' stems on 3-10 (GLOBAL SYNC STEMS); with VIDEO's USB PULSE the stems mono on 3-6, the pulses on 7-10
++usb_audio_channels = 2                # FM-1 Big Screen squeeze: room for the mirror
+ words = "words.tsv"
+ tagline = "a sound-exploration toy: roll, mutate, evolve"
+ licence = "MPL-2.0"
+diff --git a/firmware.json b/firmware.json
+index 31a0015..6b4700a 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader", "companion"]
++    "features": ["usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror", "companion"]
+   },
+   "credits": "Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments); characters and title art by Skarmuse."
+ }
+Submodule fm1-base contains modified content
+diff --git a/fm1-base/host/plat_host.c b/fm1-base/host/plat_host.c
+index 1c42b55..92efce7 100644
+--- a/fm1-base/host/plat_host.c
++++ b/fm1-base/host/plat_host.c
+@@ -3107,6 +3107,11 @@ static void sim_render(int32_t *blk)            /* one APP_BLOCK-frame block, as
+     render_ns_total += dt;
+     render_budget_ns_total += APP_BLOCK * 1e9 / 44100.0;
+     cpu_pct = (uint32_t)(100.0 * dt / (APP_BLOCK * 1e9 / 44100.0));
++    {   /* Warehouse Planet local patch: FM1B_HOST_CPU_PCT=N shows a fixed load, so screenshots repeat byte for byte */
++        static int fixed = -2;
++        if (fixed == -2) { const char *v = getenv("FM1B_HOST_CPU_PCT"); fixed = v && v[0] ? atoi(v) : -1; }
++        if (fixed >= 0) cpu_pct = (uint32_t)fixed;
++    }
+ }
+ 
+ static void sim_ms_end(int frame)
