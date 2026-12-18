@@ -1,0 +1,40 @@
+diff --git a/app/app.h b/app/app.h
+index 10fca07..0240f2e 100644
+--- a/app/app.h
++++ b/app/app.h
+@@ -1,3 +1,11 @@
++/* FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's mirror turned on (fm1.toml mirror = true), its
++ * buffers smaller so it fits: the send ring and the row segments (device/mirror.c) */
++#ifndef MRQ
++#define MRQ 1536u
++#endif
++#ifndef MR_SEGW
++#define MR_SEGW 240u
++#endif
+ /* SPDX-License-Identifier: MPL-2.0
+  * Copyright (C) 2026 Charles Vestal */
+ /* AMB-1 app: the project (everything that is saved), the app's entry points and its half of the contract with
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 488c8dd..4b073a6 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Aspen Breeze's build settings (fm1-base's tools/build.py: ./build.sh)
+ name = "Aspen"                 # the build's files: aspen.fwsc, aspen-X.Y.fwsc
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ title = "Aspen Breeze"          # the name people see (the emulator page, firmware hubs)
+ id_prefix = "FM-1_726"         # package identity prefix: dev FM-1_726
+ identity = "FM-1_7260911"      # release identity (FM-1_ and 3 to 8 digits); 0.9.11
+diff --git a/firmware.json b/firmware.json
+index a950a61..c2d21c0 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "screen-reader"]
++    "features": ["usb-audio-in", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Aspen Breeze is a fork of AMB-1. AMB-1 was created by Charles Vestal; Aspen Breeze is developed by Kieran Walsh. Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments)."
+ }

@@ -1,0 +1,35 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index b5c1e20..b23c592 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Datos para compilar con fm1-base (base/fm1-base/tools/build.py).
+ name = "KIFRAME"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ title = "KIFRAME"
+ id_prefix = "FM-1_543"         # 543 = KIF en el teclado del teléfono; libre en el hub el 2026-12-17
+ usb_manufacturer = "Kiframe"
+diff --git a/firmware.json b/firmware.json
+index c23b868..767a2e6 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -5,8 +5,8 @@
+   "author": "Kiframe",
+   "license": "MPL-2.0",
+   "tagline": "A pocket groovebox with a band of pixel animals",
+-  "description": "Sixteen sounds, six drum pieces and three note tracks on a 16-step sequencer with eight chained patterns, accents, ratchets and chance. Arpeggiator, one-key chords, scales, envelopes, LFO, drive, crush, chorus, echo and a reverb you can freeze. Four styles, AMBIENT, ACID, TECHNO and HOUSE: each sets the sounds, BPM and effects, and RANDOM invents patterns of that style. Eight songs to save and eight to start from, Jingle Bells among them. Press HOME twice and a band of pixel animals plays your song; once more, and every track draws its own visuals on the whole screen. A port of the synth on kiframe.xyz.",
+-  "tags": ["groovebox", "synth", "drum-machine", "sequencer", "chords", "visuals"],
++  "description": "Sixteen sounds, six drum pieces and three note tracks on a 16-step sequencer with eight chained patterns, accents, ratchets and chance. Arpeggiator, one-key chords, scales, envelopes, LFO, drive, crush, chorus, echo and a reverb you can freeze. Eight songs to save and five to start from. Press HOME twice and a band of pixel animals plays your song: each one jumps when its track sounds. A port of the synth on kiframe.xyz.",
++  "tags": ["groovebox", "synth", "drum-machine", "sequencer", "chords"],
+   "install": "https://kiframe.github.io/kiframe-fm1/install/",
+   "site": "https://kiframe.github.io/kiframe-fm1/",
+   "source": "https://github.com/kiframe/kiframe-fm1",
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "screen-reader"]
++    "features": ["usb-audio-in", "usb-audio-out", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita (Hügelton Instruments)."
+ }
