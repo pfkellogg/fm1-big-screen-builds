@@ -1,0 +1,25 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index ebb22d8..279d798 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,6 +1,7 @@
+ # Copyright (c) 2026 Conte Audio Lab
+ # DCO-2 for the FM-1: fm1-base's build settings (its tools/build.py; this directory is the app)
+ name = "DCO2"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_2502"          # package identity (OS 2.5, JU-2): dev FM-1_250200, releases FM-1_2502XXYYZZ
+                                  # (ten digits at most after FM-1_: the Firmware Hub reads no longer identity)
+ usb_manufacturer = "Conte Audio Lab"
+diff --git a/firmware.json b/firmware.json
+index 1521b2e..106b632 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "wifi", "second-core", "velocity", "pressure", "screen-reader"]
++    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "wifi", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base (MPL-2.0)."
+ }
