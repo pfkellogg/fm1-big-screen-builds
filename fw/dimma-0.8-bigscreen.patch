@@ -1,0 +1,40 @@
+diff --git a/app/app.h b/app/app.h
+index 0e16045..3d77031 100644
+--- a/app/app.h
++++ b/app/app.h
+@@ -1,3 +1,11 @@
++/* FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's mirror turned on (fm1.toml mirror = true), its
++ * buffers smaller so it fits: the send ring and the row segments (device/mirror.c) */
++#ifndef MRQ
++#define MRQ 1536u
++#endif
++#ifndef MR_SEGW
++#define MR_SEGW 240u
++#endif
+ /* SPDX-License-Identifier: MPL-2.0
+  * Copyright (C) 2026 Charles Vestal
+  * Copyright (C) 2026 psjostrom */
+diff --git a/app/fm1.toml b/app/fm1.toml
+index ad266d1..6536dcf 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # DIMMA's build settings (fm1-base's tools/build.py: ./build.sh)
+ name = "DIMMA"                 # the build's files: dimma.fwsc, dimma-X.Y.fwsc
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_274"         # package identity: dev FM-1_27400, releases FM-1_274XXYYZZ
+ usb_manufacturer = "DIMMA"
+ usb_product = "DIMMA FM-1"
+diff --git a/firmware.json b/firmware.json
+index d8ef5ae..a42f8b7 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "velocity", "pressure", "screen-reader"]
++    "features": ["usb-audio-in", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "A fork of AMB-1 by Charles Vestal, on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments)."
+ }

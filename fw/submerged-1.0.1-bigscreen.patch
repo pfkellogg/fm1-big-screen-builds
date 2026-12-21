@@ -1,0 +1,11 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 0cde14b..84ae42e 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Submerged: build settings (base/tools/build.py app)
+ name = "SUBMERGED"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ words = "words.tsv"
+ id_prefix = "FM-1_89"
+ usb_manufacturer = "Submerged"
