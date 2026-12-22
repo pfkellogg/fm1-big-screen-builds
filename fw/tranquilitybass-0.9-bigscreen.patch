@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 00b0770..b5c7706 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Tranquility Bass: build settings for fm1-base's tools/build.py
+ name = "TQBASS"                  # names the build's files: app/build/tqbass.fwsc
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_1969"          # package identity: dev FM-1_196900, releases FM-1_1969XXYYZZ
+ usb_manufacturer = "smogdog"
+ usb_product = "TRANQUILITY BASS"
+diff --git a/firmware.json b/firmware.json
+index 0012583..eb170d8 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "screen-reader"]
++    "features": ["usb-audio-in", "usb-audio-out", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita (Hügelton Instruments)."
+ }
