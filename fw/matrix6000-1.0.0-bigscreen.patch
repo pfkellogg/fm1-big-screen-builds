@@ -1,0 +1,25 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 8bdca0a..d0a72f8 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,6 +1,7 @@
+ # Copyright (c) 2026 Conte Audio Lab
+ # M-Vave Matrix 6000 for the FM-1: fm1-base's build settings (its tools/build.py; this directory is the app)
+ name = "MATRIX6000"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_6809"          # package identity (the CPU; README.md "Names"): dev FM-1_680900, releases FM-1_6809XXYYZZ
+ usb_manufacturer = "Conte Audio Lab"
+ usb_product = "M-Vave Matrix 6000"
+diff --git a/firmware.json b/firmware.json
+index 35bf95d..2ac07bb 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "wifi", "second-core", "velocity", "pressure", "screen-reader"]
++    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "wifi", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base (MPL-2.0). The CEM3396 voice after Retromulator by discoDSP and MTRX-1K by GPR Music Project (GPL-3.0)."
+ }

@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index dbfa3d5..1ef0d0b 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Lo-FM's build settings (base/tools/build.py)
+ name = "lofm"                  # APP_NAME is in app.h; this names the build's files
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_357"         # Lo-FM's number, as LoFM-1 0.1.0 had it and the hub was told: 0.4.0 is FM-1_357000400
+ usb_manufacturer = "lofm"
+ title = "Lo-FM"                 # the name people see
+diff --git a/firmware.json b/firmware.json
+index 0cf616b..9b01a43 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "screen-reader"]
++    "features": ["usb-audio-in", "usb-audio-out", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Lo-FM is built on fm1-base by Charles Vestal and felucca-bsp, which come from Felucca by Leo Kuroshita, Hügelton Instruments. Its drums are Virtuosity Drums by Versilian Studios and Karoryfer Samples, its brushes Karoryfer Samples' Big Rusty Drums; its piano, bells, vibraphone and saxophone are from Versilian Studios' VCSL; its upright bass is D. Smolken's double bass; its trumpet and strings are from Versilian Studios' VSCO 2 Community Edition (all CC0 1.0)."
+ }
