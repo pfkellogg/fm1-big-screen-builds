@@ -197,10 +197,10 @@ index a337a3c..2c032cc 100644
  /* ST7789V init: reset, then 16-bit colour, scan direction and IPS inversion;
   * voltage and gamma stay at the defaults. Format: cmd, n, n data bytes;
 diff --git a/firmware/src/main.c b/firmware/src/main.c
-index 3db4436..28baf0c 100644
+index 2f940bc..d9845fe 100644
 --- a/firmware/src/main.c
 +++ b/firmware/src/main.c
-@@ -311,6 +311,9 @@ UI_SMALL static void fm1_main(void)
+@@ -312,6 +312,9 @@ UI_SMALL static void fm1_main(void)
  #if FELUCCA_OTA
          ed_service();                                   /* web editor SysEx */
          ota_service();                                  /* M-UPGRADE handshake */
@@ -211,7 +211,7 @@ index 3db4436..28baf0c 100644
              usb.ota_req = 0;
              panic_req = (1u << NTRK) - 1u;               /* every track (bit per track) */
 diff --git a/firmware/src/recovery.c b/firmware/src/recovery.c
-index c5de209..ada8e83 100644
+index 3516e11..bfc537d 100644
 --- a/firmware/src/recovery.c
 +++ b/firmware/src/recovery.c
 @@ -32,6 +32,9 @@ static void recovery_step(void)
