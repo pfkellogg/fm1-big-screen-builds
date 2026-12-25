@@ -1,0 +1,25 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 97dc4c7..8c8b136 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: MPL-2.0
+ # Build settings for MuseFM (tools/build.py): BLE central on fm1-base's own stack, no Bluetooth audio.
+ name = "MUSEFM"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_12"
+ usb_manufacturer = "MuseFM"
+ usb_product = "MUSEFM FM-1"
+diff --git a/firmware.json b/firmware.json
+index 51c0d87..fcf3ac2 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -13,7 +13,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["bluetooth-midi", "bluetooth-midi-devices", "usb-audio-in", "usb-audio-out", "screen-reader"]
++    "features": ["bluetooth-midi", "bluetooth-midi-devices", "usb-audio-in", "usb-audio-out", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base (MPL-2.0) and Optimist's Bluetooth stack."
+ }

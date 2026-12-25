@@ -1,0 +1,40 @@
+diff --git a/app/app.h b/app/app.h
+index 5594694..5466c3c 100644
+--- a/app/app.h
++++ b/app/app.h
+@@ -1,3 +1,11 @@
++/* FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's mirror turned on (fm1.toml mirror = true), its
++ * buffers smaller so it fits: the send ring and the row segments (device/mirror.c) */
++#ifndef MRQ
++#define MRQ 1536u
++#endif
++#ifndef MR_SEGW
++#define MR_SEGW 240u
++#endif
+ /* SPDX-License-Identifier: MPL-2.0
+  * Copyright (C) 2026 the WONDER project */
+ /* The app's half of the contract with the platform (after fm1-base's template/app.h, Copyright (C) 2026 Charles Vestal). */
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 5cff559..0d79811 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # WONDER's build settings (base/tools/build.py)
+ name = "wonder"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_1225"        # the package's identity: nobody else's on the hub's list of 2026-12-12
+ usb_manufacturer = "WONDER"
+ usb_product = "WONDER FM-1"
+diff --git a/firmware.json b/firmware.json
+index 1d09c94..3e81582 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "screen-reader"]
++    "features": ["usb-audio-in", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita. Learnt from MONODRONE by Michael (monoeater)."
+ }
