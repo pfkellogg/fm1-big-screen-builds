@@ -1,0 +1,196 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index b4b3f95..f81d230 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,4 +1,5 @@
+ name = "SCAN-8"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_56"
+ usb_manufacturer = "SCAN-8"
+ usb_product = "SCAN-8 FM-1"
+Submodule base contains modified content
+Submodule bsp contains modified content
+diff --git a/base/bsp/loader/ldr_screen.c b/base/bsp/loader/ldr_screen.c
+index 8175e8d..4c99c97 100644
+--- a/base/bsp/loader/ldr_screen.c
++++ b/base/bsp/loader/ldr_screen.c
+@@ -1,32 +1,28 @@
+ /* SPDX-License-Identifier: MPL-2.0
+- * Copyright (C) 2026 Charles Vestal */
+-/* The update loader's screen: "UPDATING", "DO NOT UNPLUG" and "DO NOT POWER OFF" (smaller), a bar that fills as the
+- * app area is written (ldr_progress) and its percentage under it, in the installer page's colours. Until the host
+- * starts the install, a short piece of the bar sweeps across it (the loader waits, alive). Mid-install, a host silent
+- * for 2 s (ldr_screen_tick, ldr_screen_heard: a cable that dropped, a host gone) turns the lines to "USB LOST",
+- * "RECONNECT THE CABLE", "DO NOT POWER OFF" (a paused install is not a safe one to cut), the bar and the percentage
+- * kept; the host's next frame turns them back (the loader resumes: what is written is skipped). At the end
+- * (ldr_screen_done): "DONE", "RESTARTING", the only lines without the power warning. Drawn only when something
+- * changes: a state, a bar pixel, a percent, a sweep step (before the install only). The panel gets the FM-1 panel's
+- * whole setup (boards/fm1/fm1_lcd_init.h, as fm1_lcd.h sends it), polled, at Felucca's SPI1 rate (BAUD 4).
+- * Part of loader.c's single unit; every buffer is in RAM (the SPI DMA reads RAM only). */
++ * Copyright (C) 2026 Charles Vestal; the wavetable (C) 2026 Juso */
++/* SCAN-8's own face for the update loader: felucca-bsp's loader/ldr_screen.c with other colours and places, and a
++ * wavetable over the bar that fills wave by wave, front to back, as the app area is written. build.sh puts it in the
++ * place of the original. What the lines say and when is as there: "UPDATING", "DO NOT UNPLUG", "DO NOT POWER OFF", the
++ * percentage; a host silent for 2 s turns them to "USB LOST", "RECONNECT THE CABLE"; at the end "DONE", "RESTARTING".
++ * The table is drawn only when the bar grows, some rows of it at a time (4 ms at most): nothing else in the loader
++ * waits for it, and nothing it does can fail. Every buffer is in RAM (the SPI DMA reads RAM only). */
+ #ifndef LDR_SCREEN_TEST                             /* (tests/ldr_screen_test.c brings a model of the panel) */
+ #include "../boards/fm1/fm1_lcd_hw.h"
+ #endif
+ #include "../boards/fm1/fm1_lcd_init.h"
+ 
+-#define SCR_BG 0xFFBDu                              /* #faf4e8 cream */
+-#define SCR_FG 0x49C5u                              /* #48392f brown */
+-#define SCR_BAR 0xBA43u                             /* #b84a1e coral */
+-#define SCR_TRACK 0xEEF9u                           /* #e8dcc8, the empty bar */
+-#define SCR_BIG_Y 60u
+-#define SCR_SMALL_Y 94u
+-#define SCR_POWER_Y 114u
++#define SCR_BG 0x0065u                              /* the synth's night blue */
++#define SCR_FG 0xDF7Fu                              /* nearly white */
++#define SCR_BAR 0x7EBFu                             /* ice */
++#define SCR_TRACK 0x2211u                           /* the empty bar */
++#define SCR_BIG_Y 8u
++#define SCR_SMALL_Y 190u
++#define SCR_POWER_Y 212u
+ #define SCR_BAR_X 30u
+-#define SCR_BAR_Y 150u
++#define SCR_BAR_Y 158u
+ #define SCR_BAR_W 180u
+-#define SCR_BAR_H 12u
+-#define SCR_PC_Y 172u
++#define SCR_BAR_H 5u
++#define SCR_PC_Y 168u
+ #define SCR_ROWS 21u                                /* the tallest line: 5x7 glyphs at 3x */
+ #define SCR_LOST_POLLS 4000u                        /* 2 s of loader.c's 0.5 ms USB polls without a frame */
+ #define SCR_SWEEP_POLLS 200u                        /* a sweep step every 100 ms of polls, before the install */
+@@ -158,6 +154,100 @@ static void scr_lines(const char *big, const char *small, uint32_t warn)
+     scr_text(SCR_POWER_Y, warn ? "DO NOT POWER OFF" : "", 2, 19);
+ }
+ 
++/* ---- the wavetable: TAB_N waves of 64 straight pieces, one behind the other, on a canvas of 16 colours */
++#include "ldr_wave.h"                               /* LDR_WAVE[17][64]: 17 key waves, each its first half */
++#define TAB_X 12u
++#define TAB_Y 34u
++#define TAB_W 216u
++#define TAB_H 120u
++#define TAB_N 28u
++#define TAB_WHITE 15u
++static uint8_t tab_px[TAB_W * TAB_H / 2u];          /* two pixels a byte */
++static uint32_t tab_done;                           /* pieces lit */
++static uint32_t tab_r0, tab_r1;                     /* rows touched since the last blit */
++/* the ground, the empty table's line, then from front (ice) to back (deep blue), white */
++static const uint16_t TAB_RGB[16] = { SCR_BG, 0x116Bu, 0x1A0Fu, 0x2291u, 0x2AF3u, 0x3355u, 0x3BB7u, 0x4418u, 0x4C79u, 0x54DAu, 0x5D3Bu, 0x65BCu,
++                                      0x6E1Du, 0x767Eu, SCR_BAR, 0xFFFFu };
++
++static void tab_dot(int32_t x, int32_t y, uint32_t c)
++{
++    uint8_t *p;
++    if ((uint32_t)x >= TAB_W || (uint32_t)y >= TAB_H)
++        return;
++    p = &tab_px[((uint32_t)y * TAB_W + (uint32_t)x) >> 1];
++    *p = x & 1 ? (uint8_t)((*p & 0xF0u) | c) : (uint8_t)((*p & 0x0Fu) | c << 4);
++    if ((uint32_t)y < tab_r0)
++        tab_r0 = (uint32_t)y;
++    if ((uint32_t)y + 1u > tab_r1)
++        tab_r1 = (uint32_t)y + 1u;
++}
++
++static int32_t tab_y(uint32_t n, uint32_t i)        /* wave n's height at point i of 0..64 (every second of its 128) */
++{
++    uint32_t at = n * 256u / (TAB_N - 1u), k = at >> 4, f = at & 15u, q = i * 2u > 127u ? 127u : i * 2u, m = q < 64u ? q : 127u - q;
++    int32_t a = LDR_WAVE[k > 15u ? 15u : k][m], b = LDR_WAVE[k > 15u ? 16u : k + 1u][m], v;
++    if (k > 15u)
++        f = 16u;
++    v = a * 16 + (b - a) * (int32_t)f;
++    if (q >= 64u)
++        v = -v;
++    return (int32_t)(TAB_H - 17u - n * 3u) - v / 128;  /* +-16 rows */
++}
++
++static void tab_piece(uint32_t p, uint32_t c)       /* piece p of TAB_N * 64, a pixel column at a time */
++{
++    uint32_t n = p >> 6, i = p & 63u;
++    int32_t x0 = (int32_t)(n * 2u + i * 160u / 64u), x1 = (int32_t)(n * 2u + (i + 1u) * 160u / 64u), y0 = tab_y(n, i), y1 = tab_y(n, i + 1u), x, y;
++    for (x = x0; x < x1; x++) {
++        int32_t a = y0 + (y1 - y0) * (x - x0) / (x1 - x0), b = y0 + (y1 - y0) * (x + 1 - x0) / (x1 - x0);
++        int32_t lo = a < b ? a : b, hi = a < b ? b : a;
++        for (y = lo; y <= hi; y++)
++            tab_dot(x, y, c);
++    }
++}
++
++static void tab_blit(void)                          /* the touched rows, a strip at a time */
++{
++    uint32_t y, i, n;
++    for (y = tab_r0; y < tab_r1; y += n) {
++        n = tab_r1 - y > SCR_ROWS ? SCR_ROWS : tab_r1 - y;
++        for (i = 0; i < n * TAB_W; i++) {
++            uint32_t q = y * TAB_W + i, b = tab_px[q >> 1];
++            scr_strip[i] = scr_swap(TAB_RGB[q & 1u ? b & 15u : b >> 4]);
++        }
++        scr_window(TAB_X, TAB_Y + y, TAB_X + TAB_W - 1u, TAB_Y + y + n - 1u);
++        scr_data(scr_strip, n * TAB_W * 2u);
++    }
++    tab_r0 = TAB_H;
++    tab_r1 = 0;
++}
++
++static void tab_init(void)                          /* the empty table */
++{
++    uint32_t p;
++    for (p = 0; p < sizeof tab_px; p++)
++        tab_px[p] = 0;
++    tab_done = 0;
++    tab_r0 = 0;
++    tab_r1 = TAB_H;
++    for (p = TAB_N * 64u; p-- > 0u;)
++        tab_piece(p, 1);
++    tab_blit();
++}
++
++static uint32_t tab_shade(uint32_t n) { return 14u - n * 11u / (TAB_N - 1u); }     /* 14 in front, 3 at the back */
++
++static void tab_fill(uint32_t to)                   /* lit up to piece to: the wave being written in white */
++{
++    uint32_t p, n0 = tab_done >> 6, n1 = to >> 6;
++    if (to <= tab_done)
++        return;
++    for (p = n1 > n0 ? n0 << 6 : tab_done; p < to; p++)
++        tab_piece(p, p >> 6 < n1 ? tab_shade(p >> 6) : TAB_WHITE);
++    tab_done = to;
++    tab_blit();
++}
++
+ /* the waiting sweep: a piece of the empty bar, one step on */
+ static void scr_sweep_step(void)
+ {
+@@ -201,6 +291,7 @@ static void ldr_screen_init(void)
+     scr_lines("UPDATING", "DO NOT UNPLUG", 1);
+     scr_fill(SCR_BAR_X, SCR_BAR_Y, SCR_BAR_W, SCR_BAR_H, SCR_TRACK);
+     scr_percent(0);
++    tab_init();
+     scr_cmd(0x29);                                  /* DISPON */
+     scr_on = 1;
+ }
+@@ -219,6 +310,7 @@ static void ldr_screen_progress(uint32_t done, uint32_t total)
+     if (px > scr_shown) {
+         scr_fill(SCR_BAR_X + scr_shown, SCR_BAR_Y, px - scr_shown, SCR_BAR_H, SCR_BAR);
+         scr_shown = px;
++        tab_fill(px * TAB_N * 64u / SCR_BAR_W);
+     }
+     if (pc > scr_pc) {
+         scr_percent(pc);
+diff --git a/firmware.json b/firmware.json
+index e3989df..2a4b37f 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "backup"]
++    "features": ["usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "screen-mirror", "backup"]
+   },
+   "credits": "Built on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita. Not affiliated with PPG, Waldorf or M-VAVE."
+ }

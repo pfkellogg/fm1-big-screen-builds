@@ -1,0 +1,23 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 412d22a..3a48ece 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # JALSA's build settings (base/tools/build.py)
+ name = "JALSA"                 # APP_NAME is in app.h; this names the build's files
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_493"         # JALSA's identity: development builds are FM-1_49300, releases FM-1_493XXYYZZ.
+ usb_manufacturer = "JALSA"
+ usb_product = "JALSA FM-1"
+diff --git a/firmware.json b/firmware.json
+index cfa5074..c6755fc 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,6 +14,6 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader"]
++    "features": ["usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   }
+ }

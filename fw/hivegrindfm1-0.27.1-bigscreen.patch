@@ -1,0 +1,17 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 1c70f4f..5b2a561 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Hivegrind FM1 build settings (base/tools/build.py)
+ name = "Hivegrind-FM1"            # (the files' names, in lower case)
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ title = "Hivegrind FM1"
+ id_prefix = "FM-1_488"         # package identity: dev builds FM-1_48800, release X.Y.Z FM-1_488XXYYZZ (48 oscillators, 8 clusters)
+ usb_manufacturer = "Hivegrind FM1"
+diff --git a/docs/img/screen-hive.png b/docs/img/screen-hive.png
+index 2ec9dde..6fe20ad 100644
+Binary files a/docs/img/screen-hive.png and b/docs/img/screen-hive.png differ
+diff --git a/docs/img/screen-scale.png b/docs/img/screen-scale.png
+index 4d91ca0..2f2513a 100644
+Binary files a/docs/img/screen-scale.png and b/docs/img/screen-scale.png differ
