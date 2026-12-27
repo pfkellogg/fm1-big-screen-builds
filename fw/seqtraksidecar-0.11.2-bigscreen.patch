@@ -1,0 +1,23 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index a2ffc8a..c1637af 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Sidecar: build settings (base/tools/build.py)
+ name = "SIDECAR"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_74"
+ usb_manufacturer = "SEQTRAK Sidecar"
+ usb_product = "Sidecar FM-1"
+diff --git a/firmware.json b/firmware.json
+index 89a01ec..db0ac04 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -9,6 +9,6 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-midi-host", "velocity", "pressure", "screen-reader"]
++    "features": ["usb-midi-host", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   }
+ }

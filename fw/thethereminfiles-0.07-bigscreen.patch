@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index e322c7a..675357c 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # THE THEREMIN FILES' build settings for fm1-base's tools/build.py (../build.sh runs it; the keys are explained at its top)
+ name = "theremin"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_1515"        # its own package identity (OM-1 is 1513, OM-2 1514)
+ usb_manufacturer = "Owi Mahn"
+ usb_product = "FM-1 Theremin Files"
+diff --git a/firmware.json b/firmware.json
+index f073c61..b2d7812 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -10,7 +10,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "second-core", "screen-reader"]
++    "features": ["usb-audio-in", "second-core", "screen-reader", "screen-mirror"]
+   },
+   "credits": "The Theremin Files by Owi Mahn (concept, story, graphics, sound, code), Laura Baginski (concept, story, graphics) and Coco Foehring (testing). On the FM-1 it stands on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita, Huegelton Instruments (both MPL-2.0). The FM voices: M-VAVE's factory bank (fm1_open, Apache-2.0); their envelopes and algorithms follow msfa and Dexed (Google Inc., Pascal Gauthier, Apache-2.0). The panel's start-up values were taken from h1 by Jake Handy (MIT)."
+ }

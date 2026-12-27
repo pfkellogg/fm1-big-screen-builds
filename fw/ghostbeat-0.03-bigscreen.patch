@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index b218f77..680add7 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Ghost Beat's build settings for fm1-base's tools/build.py (../build.sh runs it; the keys are explained at its top)
+ name = "ghostbeat"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_1515"        # Ghost Beat's own package identity: dev builds FM-1_151500, releases FM-1_1515XXYYZZ
+ usb_manufacturer = "Owi Mahn"
+ usb_product = "Ghost Beat"
+diff --git a/firmware.json b/firmware.json
+index 61cc52e..db6c8d1 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -13,7 +13,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "second-core", "velocity", "pressure", "screen-reader"]
++    "features": ["usb-audio-in", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Ghost Beat stands on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita, Huegelton Instruments (both MPL-2.0), and on parts of OM-2 by Owi Mahn (MIT). The panel's start-up values were taken from h1 by Jake Handy (MIT)."
+ }

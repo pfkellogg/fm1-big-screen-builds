@@ -1,0 +1,27 @@
+diff --git a/terykons/app.h b/terykons/app.h
+index afa4f48..5861b0c 100644
+--- a/terykons/app.h
++++ b/terykons/app.h
+@@ -1,3 +1,11 @@
++/* FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's mirror turned on (fm1.toml mirror = true), its
++ * buffers smaller so it fits: the send ring and the row segments (device/mirror.c) */
++#ifndef MRQ
++#define MRQ 2048u
++#endif
++#ifndef MR_SEGW
++#define MR_SEGW 60u
++#endif
+ /* SPDX-License-Identifier: MPL-2.0
+  * Copyright (C) 2026 Charles Vestal */
+ /* Terykons, a synthesizer for the M-VAVE FM-1 on Mutable Instruments Plaits' engines, grown from fm1-base's
+diff --git a/terykons/fm1.toml b/terykons/fm1.toml
+index e640fc0..d2ac487 100644
+--- a/terykons/fm1.toml
++++ b/terykons/fm1.toml
+@@ -1,5 +1,6 @@
+ # Terykons' build settings (tools/build.py)
+ name = "TERYKONS"              # APP_NAME is in app.h; this names the build's files
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_879"         # package identity: dev FM-1_87900, releases FM-1_879XXYYZZ (0.74; 879 is TRY on a phone
+                                # keypad, from TeRYkons). Until 0.73 FM-1_73, which other firmwares use too; the firmware hubs
+                                # tell firmwares apart by it

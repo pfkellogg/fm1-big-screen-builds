@@ -1,0 +1,11 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 85c18fd..1d519f7 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # BABEL: build settings (base/tools/build.py app)
+ name = "BABEL"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_77"
+ usb_manufacturer = "BABEL"
+ usb_product = "BABEL FM-1"
