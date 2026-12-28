@@ -1,0 +1,28 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 6d28f49..b974524 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # FM-1_DelRio's build settings (fm1-base's tools/build.py: ./build.sh)
+ name = "DelRio"                # APP_NAME is in app.h; this names the build's files: delrio.fwsc
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_48"          # package identity (each firmware its own): dev FM-1_4800, releases FM-1_48XXYYZZ
+ usb_manufacturer = "Jess Del Rio"
+ usb_product = "FM-1 DelRio"
+Submodule base contains modified content
+diff --git a/base/device/main_fm1.c b/base/device/main_fm1.c
+index 72d2aa5..8c3b291 100644
+--- a/base/device/main_fm1.c
++++ b/base/device/main_fm1.c
+@@ -714,7 +714,10 @@ static void fm1_main(void)
+                                                     /* then 1.38 V (fm1_sys.h). At the boot loader's, flash fetches
+                                                      * come back corrupted under load: the radio's trim crashed
+                                                      * CTL-1 0.6 s into most Bluetooth starts */
+-        flash_ok = FL_FAR(fl_jedec_ram)() == 0x856014u;   /* the expected 1 MiB part, else RAM only */
++        {
++            uint32_t id = FL_FAR(fl_jedec_ram)();
++            flash_ok = id == 0x856014u || id == 0xB36014u;   /* the known 1 MiB parts (Puya, UC25HQ80), else RAM only */
++        }
+         irq_restore(f);
+         if (flash_ok) {
+ #if FM1B_BACKUP

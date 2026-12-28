@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index cc22d20..ba108e0 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # SEED's build settings for fm1-base's tools/build.py (../build.sh runs it; the keys are explained at its top)
+ name = "edmmachine"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_1516"        # SEED's own package identity: dev builds FM-1_151600, releases FM-1_1516XXYYZZ
+ usb_manufacturer = "Owi Mahn"
+ usb_product = "SEED"
+diff --git a/firmware.json b/firmware.json
+index 2e28814..3808464 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -13,7 +13,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "second-core", "velocity", "pressure", "screen-reader"]
++    "features": ["usb-audio-in", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "SEED stands on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita, Huegelton Instruments (both MPL-2.0), and on parts of OM-2 and Ghost Beat by Owi Mahn (MIT). The panel's start-up values were taken from h1 by Jake Handy (MIT). Small letters: Barlow by Jeremy Tribby (OFL)."
+ }

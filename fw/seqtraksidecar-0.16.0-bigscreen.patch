@@ -1,0 +1,55 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index a2ffc8a..c1637af 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Sidecar: build settings (base/tools/build.py)
+ name = "SIDECAR"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_74"
+ usb_manufacturer = "SEQTRAK Sidecar"
+ usb_product = "Sidecar FM-1"
+Submodule base contains modified content
+Submodule bsp contains modified content
+diff --git a/base/bsp/chip/usb.c b/base/bsp/chip/usb.c
+index c4f0bf4..21bda68 100644
+--- a/base/bsp/chip/usb.c
++++ b/base/bsp/chip/usb.c
+@@ -1828,7 +1828,24 @@ static void ep0_service(void)
+     case 0x0005:                                        /* SET_ADDRESS */
+         usb.pend_addr = s[2] & 0x7Fu;
+         usb.has_pend_addr = 1;
+-        goto ack;
++        sie_wr(S_INDEX, 0);
++        sie_wr(S_CSR0, 0x48);
++        /* SIDECAR: the address as soon as the status stage is over, not at the next poll (up to 0.5 ms later): a host that
++         * goes on at once, behind a hub, found nobody there. Not within 1 ms: the next EP0 interrupt sets it, as before */
++        for (i = 0; i < 200u; i++) {
++            if (sie_rd(S_INTRTX1) & 0x01u) {
++                csr = sie_rd(S_CSR0);
++                if (!(csr & 0x10u))                     /* (SetupEnd: the host gave up on this one) */
++                    sie_wr(S_FADDR, usb.pend_addr);
++                usb.has_pend_addr = 0;
++                /* a request that came in meanwhile shares that interrupt: taken now, or it would wait for ever */
++                if (csr & 0x11u)
++                    ep0_service();
++                break;
++            }
++            fm1_delay_us(5u);
++        }
++        return;
+     case 0x8006: {                                      /* GET_DESCRIPTOR */
+         const uint8_t *d;
+         uint16_t l;
+diff --git a/firmware.json b/firmware.json
+index 89a01ec..db0ac04 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -9,6 +9,6 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-midi-host", "velocity", "pressure", "screen-reader"]
++    "features": ["usb-midi-host", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   }
+ }
