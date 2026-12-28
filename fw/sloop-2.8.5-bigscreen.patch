@@ -27,6 +27,24 @@ index 24ac28a..64cc222 100644
      for (r = 1; r < 5u; r++)
          if (FM1_KEYMAP[r][p] >= 0)
              fm1__key((uint32_t)FM1_KEYMAP[r][p], (raw >> r) & 1u);
+diff --git a/firmware/src/audio.c b/firmware/src/audio.c
+index d0c3286..2cd9bb1 100644
+--- a/firmware/src/audio.c
++++ b/firmware/src/audio.c
+@@ -66,6 +66,13 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S)
+ #if FELUCCA_UAC
+         uac_render_start();
+         usb_full_now = (uint8_t)(usb_full && uac.feed);  /* menu USB AUDIO = FULL, while the computer records */
++#if FM1_BIG_SCREEN && defined(FM1BS_MASTER) && FM1BS_MASTER
++        if (fm1bs_master >= 0 && uac.feed)                /* MASTER set from the app (Big Knobs, "FM-1's own sound",
++                                                          * Mute FM-1): it turns the FM-1's own speaker and headphones
++                                                          * down, never the computer's sound, as if USB AUDIO were FULL,
++                                                          * until the real knob is turned */
++            usb_full_now = 1;
++#endif
+ #endif
+         for (b = 0; b < HALF_FRAMES; b += CTL)
+             audio_block(o + 2u * b, CTL);
 diff --git a/firmware/src/felucca.c b/firmware/src/felucca.c
 index 9b0d354..f24191d 100644
 --- a/firmware/src/felucca.c
