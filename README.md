@@ -8,7 +8,7 @@ author's own firmware, built from their published source with a small addition, 
 the slider under the knobs in FM-1 Big Screen 1.3.53) in builds from 2026-12-10 on that have the room. Pick one and see what it looks like at
 **[aikellogg.com › Big Screen FWs](https://aikellogg.com/#/make-big-screen)**.
 
-**277 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
+**276 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
 exact source (repository and commit) are in the table, and each build's `.patch` is the complete set of changes.
 These builds are not made or supported by the authors: problems with a build go to
 [this repository's issues](https://github.com/pfkellogg/fm1-big-screen-builds/issues), not to them.
@@ -241,7 +241,6 @@ resources file too: install the `.fwsc`, then send `-res.bin` with Melodee's own
 | Rick Wright 0.16 | Arctecto | GPL-3.0 | [rodrigoalbanovfx/rick-wright](https://github.com/rodrigoalbanovfx/rick-wright/tree/b253579f0ec22b06b65249b83a01f4cccfd5a5fa) | [rickwright-0.16-bigscreen.fwsc](fw/rickwright-0.16-bigscreen.fwsc) · [patch](fw/rickwright-0.16-bigscreen.patch) | FM-1 Big Screen code added |
 | RoboSeq 0.1.2 | joakimskurk | GPL-3.0 | [joakimskurk/fm1roboseq](https://github.com/joakimskurk/fm1roboseq/tree/07b268e5efb7f33f259e6b2b3a47d430ce2a6f64) | [roboseq-0.1.2-bigscreen.fwsc](fw/roboseq-0.1.2-bigscreen.fwsc) · [patch](fw/roboseq-0.1.2-bigscreen.patch) | FM-1 Big Screen code added |
 | RSI-1 0.11-beta | sfrey | GPL-3.0 | [sfrey/rsi-1](https://github.com/sfrey/rsi-1/tree/c36c6a09d7c67b8de9a269d4d556807fc29b620b) | [rsi1-0.11-beta-bigscreen.fwsc](fw/rsi1-0.11-beta-bigscreen.fwsc) · [patch](fw/rsi1-0.11-beta-bigscreen.patch) | FM-1 Big Screen code added |
-| S1Vave 3.0.1 | Andrew GG | GPL-3.0 | [AndrewGG88/S1Vave](https://github.com/AndrewGG88/S1Vave/tree/bce88a922338bb95c2eeb64d26a26bab15a9987a) | [s1vave-3.0.1-bigscreen.fwsc](fw/s1vave-3.0.1-bigscreen.fwsc) · [patch](fw/s1vave-3.0.1-bigscreen.patch) | FM-1 Big Screen code added |
 | SAMSARA 1.0.0 | Tomorrow's Man | MPL-2.0 | [tomorrowsman/fm1-samsara](https://github.com/tomorrowsman/fm1-samsara/tree/f88dab1ada9eea67814f60525856d91406d383ea) | [samsara-1.0.0-bigscreen.fwsc](fw/samsara-1.0.0-bigscreen.fwsc) · [patch](fw/samsara-1.0.0-bigscreen.patch) | Charles Vestal's fm1-base mirror, turned on |
 | Sardine 1.2.1 | delirioux | GPL-3.0 | [delirioux/sardine](https://github.com/delirioux/sardine/tree/5254b78fa04bc31ef8b40453929d8285253402c6) | [sardine-1.2.1-bigscreen-squeezed.fwsc](fw/sardine-1.2.1-bigscreen-squeezed.fwsc) · [patch](fw/sardine-1.2.1-bigscreen-squeezed.patch) | FM-1 Big Screen code added; squeezed: nothing: the screen's send buffer moves to the firmware's .pool memory (RAM was short); skipping unchanged screen rows (7.5 KB): the screen sends every redraw again, as before 2026-12-23 |
 | SATIE-1 0.1.3-beta | OCKM Studio | GPL-3.0 | [OCKM-STUDIO/SATIE-1](https://github.com/OCKM-STUDIO/SATIE-1/tree/757c8b2aff939b87cc4765b883782d37859b2262) | [satie1-0.1.3-beta-bigscreen.fwsc](fw/satie1-0.1.3-beta-bigscreen.fwsc) · [patch](fw/satie1-0.1.3-beta-bigscreen.patch) | FM-1 Big Screen code added |
