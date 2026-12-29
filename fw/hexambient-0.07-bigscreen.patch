@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 148ee60..b4dfa03 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Hexambient's build settings for fm1-base's tools/build.py (../build.sh runs it; the keys are explained at its top)
+ name = "hexambient"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ id_prefix = "FM-1_1517"        # Hexambient's own package identity: dev builds FM-1_151700, releases FM-1_1517XXYYZZ
+ usb_manufacturer = "Owi Mahn"
+ usb_product = "Hexambient"
+diff --git a/firmware.json b/firmware.json
+index a02df3a..6d74030 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -10,7 +10,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "second-core", "velocity", "pressure", "screen-reader"]
++    "features": ["usb-audio-in", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Hexambient stands on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita, Huegelton Instruments (both MPL-2.0), and on parts of SEED by Owi Mahn (MIT). The panel's start-up values were taken from h1 by Jake Handy (MIT)."
+ }
