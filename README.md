@@ -8,7 +8,7 @@ author's own firmware, built from their published source with a small addition, 
 the slider under the knobs in FM-1 Big Screen 1.3.53) in builds from 2026-12-10 on that have the room. Pick one and see what it looks like at
 **[aikellogg.com › Big Screen FWs](https://aikellogg.com/#/make-big-screen)**.
 
-**276 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
+**275 builds.** Every firmware here belongs to its author and keeps its own license; the credit, the license and the
 exact source (repository and commit) are in the table, and each build's `.patch` is the complete set of changes.
 These builds are not made or supported by the authors: problems with a build go to
 [this repository's issues](https://github.com/pfkellogg/fm1-big-screen-builds/issues), not to them.
