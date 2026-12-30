@@ -1,0 +1,24 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index bc92d2a..58a71c8 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,5 +1,6 @@
+ # Little Keys — Light-up Piano Teacher for M-VAVE FM-1 (built on tidelands/fm1-base)
+ name = "LITTLEKEYS"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ title = "Little Keys"
+ id_prefix = "FM-1_43"
+ usb_manufacturer = "Harsh Singh"
+diff --git a/firmware.json b/firmware.json
+index da53f1b..153fcc6 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["bluetooth-midi", "bluetooth-midi-devices", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader"]
++    "features": ["bluetooth-midi", "bluetooth-midi-devices", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built on tidelands/fm1-base and felucca-bsp; dry piano voices powered by Sonivox EAS (Apache-2.0)."
+ }

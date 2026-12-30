@@ -1,0 +1,23 @@
+diff --git a/app/fm1.toml b/app/fm1.toml
+index 116a8bd..6b8cb3d 100644
+--- a/app/fm1.toml
++++ b/app/fm1.toml
+@@ -1,4 +1,5 @@
+ name = "MBV1"
++mirror = true                  # FM-1 Big Screen (unofficial build, aikellogg.com): fm1-base's screen, lights and remote
+ title = "MBV-1"
+ author = "krachmaninoff"
+ id_prefix = "FM-1_9173"
+diff --git a/firmware.json b/firmware.json
+index 5116b2b..91abb74 100644
+--- a/firmware.json
++++ b/firmware.json
+@@ -14,7 +14,7 @@
+   "hardware": {
+     "models": ["FM-1"],
+     "flash": ["856014", "B36014"],
+-    "features": ["usb-audio-in", "usb-audio-out", "screen-reader"]
++    "features": ["usb-audio-in", "usb-audio-out", "screen-reader", "screen-mirror"]
+   },
+   "credits": "Built with fm1-base, felucca-bsp and thement's MidiVerb emulator."
+ }
