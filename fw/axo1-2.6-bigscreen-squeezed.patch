@@ -1,0 +1,1577 @@
+diff --git a/firmware/hal/fm1_input.h b/firmware/hal/fm1_input.h
+index 770a930..e246bc6 100644
+--- a/firmware/hal/fm1_input.h
++++ b/firmware/hal/fm1_input.h
+@@ -1,357 +1,365 @@
+-/* SPDX-License-Identifier: GPL-3.0-only
+- * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
+-/* FM-1 input HAL: key/button/encoder matrix and LEDs.
+- *
+- * One 11-column x 6-row diode matrix behind a 2x74HC595 chain (PA4 SER, PA3
+- * SRCLK, PA1 RCLK), bit-banged and polled; rows PA0, PA5..PA8, PB7 with
+- * pull-ups (low = closed). LED lines PH6/PH9/PA9/PA10 light the LED on the
+- * same column, row PA7/PA8/PA5/PA6 respectively.
+- *
+- *   fm1_input_init();
+- *   polled:  for (;;) { fm1_input_scan(); ... }
+- *   IRQ:     call fm1_input_tick() from a ~10 kHz timer ISR; it advances one
+- *            column per call (rows are sampled one tick after the column was
+- *            latched, LEDs stay lit in between) and processes a frame every
+- *            FM1_NCOL ticks. The main loop reads fm1_in.notes / buttons and
+- *            takes edges/steps with fm1_input_edges() / fm1_enc_take().
+- *
+- * fm1_input_scan() runs one full frame (11 columns, ~0.6 ms) and calls
+- * FM1_INPUT_IDLE() while it waits.
+- * Keys/buttons: integrating debounce of FM1_DEBOUNCE frames.
+- * Encoders: quadrature decoder (+ = clockwise) with detent counting: the
+- * states an encoder rests in are learned, and a step is emitted only on
+- * reaching a rest state after >= 2 net transitions. One click = one step at
+- * any speed, whether a detent is a half or a full quadrature cycle. The first
+- * rest is learned after FM1_REST_FRAMES still; changing it, or adding its
+- * complement, takes FM1_RELEARN_FRAMES still (about 1 s; see there).
+- * fm1_enc_take() returns the steps.
+- * LEDs: set fm1_led[col] (packed row bits, bit1 PA5..bit4 PA8); they are lit
+- * while that column is selected. fm1_led_key/btn helpers address them by id.
+- * fm1_led_dim[col] / fm1_led_dim_div: the same, dim (see there).
+- */
+-#pragma once
+-#include <stdint.h>
+-#include "fm1_time.h"
+-#include "fm1_gpio.h"
+-
+-#ifndef FM1_INPUT_IDLE
+-#define FM1_INPUT_IDLE() ((void)0)
+-#endif
+-#ifndef FM1_LED_US
+-#define FM1_LED_US 40u           /* LED on-time per column (brightness vs scan rate) */
+-#endif
+-#define FM1_DEBOUNCE 8u           /* frames (~0.6 ms each) */
+-#define FM1_SETTLE_US 10u
+-#define FM1_REST_FRAMES 40u       /* still this long = a detent position: ~44 ms at the tick's ~900 frames/s */
+-/* (1.6.2) still this long to change a learned rest or add its complement: ~1 s at ~900 frames/s. A knob
+- * whose click is a full quadrature cycle sits on the complement halfway through a click; a slow turn
+- * that paused there for FM1_REST_FRAMES learned it as a second rest, and then every click counted two
+- * steps (PRESETS jumping two pieces, PLAN-encoder-1.6.2) until a pause on a quarter state reset it. That
+- * halfway point is mechanically unstable, so a knob doesn't sit there for a second; a half-cycle knob
+- * rests on both states indefinitely and learns its pair in its first second at the other one. */
+-#define FM1_RELEARN_FRAMES 900u
+-#define FM1_NCOL 11u
+-#define FM1_NKEY 41u              /* ids: 0..13 buttons, 14..40 note keys */
+-#define FM1_NENC 7u
+-
+-
+-/* key id at (physical column, packed row bit), -1 = none */
+-static const int8_t FM1_KEYMAP[6][FM1_NCOL] = {
+-    {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},          /* PA0: encoders */
+-    { 5, 11,  4, 10,  3,  9,  2,  8, -1, -1, -1},          /* PA5 */
+-    {34, 35, 36, 37, 38, 40, 39, 13,  7,  6, 12},          /* PA6 */
+-    {23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33},          /* PA7 */
+-    { 0,  1, 15, 14, 17, 16, 19, 18, 20, 21, 22},          /* PA8 */
+-    {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},          /* PB7: encoder 6 */
+-};
+-/* encoder i: A at (col, row bit), B at (col, row bit) */
+-static const uint8_t FM1_ENC[FM1_NENC][4] = {
+-    {0, 0, 1, 0}, {2, 0, 3, 0}, {8, 1, 9, 1}, {8, 0, 9, 0}, {6, 0, 7, 0}, {4, 0, 5, 0}, {0, 5, 1, 5},
+-};
+-enum { FM1_BTN_OCT_DOWN = 0, FM1_BTN_OCT_UP = 1 };
+-
+-static const int8_t FM1_LED_PORT[6] = {-1, FM1_PA, FM1_PA, FM1_PH, FM1_PH, -1};
+-static const uint8_t FM1_LED_BIT[6] = {0, 9, 10, 6, 9, 0};
+-
+-static volatile struct {
+-    uint32_t notes;              /* debounced: bit n = note key n (0 = F3 .. 26 = G5) */
+-    uint32_t buttons;            /* debounced: bit i = button i (0..13) */
+-    uint32_t pressed, released;  /* button edges since the last fm1_input_edges() */
+-    uint32_t notes_pressed;      /* note-key press edges since the last fm1_input_note_edges() */
+-    uint8_t raw[FM1_NCOL];       /* last frame, packed rows, 1 = closed */
+-    uint8_t cnt[FM1_NKEY];
+-    uint8_t enc_prev[FM1_NENC], enc_last[FM1_NENC];
+-    uint8_t enc_rest[FM1_NENC];  /* learned rest (detent) states, bit per state */
+-    uint8_t enc_learnt[FM1_NENC]; /* 1: the first rest has been learned (FM1_REST_FRAMES still) */
+-    uint16_t enc_still[FM1_NENC]; /* frames since the last state change (saturates) */
+-    int8_t enc_sub[FM1_NENC];    /* net transitions since the last rest state */
+-    int8_t enc_dir[FM1_NENC];    /* the last valid transition: +1 / -1 (0: none yet) */
+-    int16_t enc_steps[FM1_NENC]; /* + = clockwise */
+-    uint32_t frames;
+-} fm1_in;
+-static uint8_t fm1_led[FM1_NCOL];
+-/* dim LEDs, lit on one scan frame in fm1_led_dim_div (tick mode only; 0 = off). The frame rate is
+- * ~900 Hz, so up to a divisor of ~6 they read as steady, at 1/div of full brightness. */
+-static uint8_t fm1_led_dim[FM1_NCOL];
+-static volatile uint8_t fm1_led_dim_div;
+-static uint8_t fm1__dim_frame;
+-
+-static void fm1__led_lines(uint32_t rowmask)
+-{
+-    uint32_t r;
+-    for (r = 1; r < 5u; r++) {
+-        if (rowmask & (1u << r))
+-            FM1_PR(FM1_LED_PORT[r], FM1_OUT) |= 1u << FM1_LED_BIT[r];
+-        else
+-            FM1_PR(FM1_LED_PORT[r], FM1_OUT) &= ~(1u << FM1_LED_BIT[r]);
+-    }
+-}
+-
+-static void fm1__sr_word(uint32_t w)
+-{
+-    uint32_t i;
+-    for (i = 0; i < 16u; i++) {
+-        if (w & (0x8000u >> i))
+-            FM1_PR(FM1_PA, FM1_OUT) |= 1u << 4;
+-        else
+-            FM1_PR(FM1_PA, FM1_OUT) &= ~(1u << 4);
+-        FM1_PR(FM1_PA, FM1_OUT) |= 1u << 3;     /* each SFR write is far slower than the 595 needs */
+-        FM1_PR(FM1_PA, FM1_OUT) &= ~(1u << 3);
+-    }
+-    FM1_PR(FM1_PA, FM1_OUT) |= 1u << 1;
+-    FM1_PR(FM1_PA, FM1_OUT) &= ~(1u << 1);
+-}
+-
+-static uint32_t fm1__rows(void)
+-{
+-    uint32_t a = FM1_PR(FM1_PA, FM1_IN), b = FM1_PR(FM1_PB, FM1_IN);
+-    return (~((a & 1u) | ((a >> 4) & 0x1Eu) | ((b >> 2) & 0x20u))) & 0x3Fu;
+-}
+-
+-static void fm1__wait(uint32_t us)
+-{
+-    uint32_t t0 = fm1_ticks(), span = us * FM1_TICKS_PER_US;
+-    while ((uint32_t)(fm1_ticks() - t0) < span)
+-        FM1_INPUT_IDLE();
+-}
+-
+-static void fm1_input_init(void)
+-{
+-    static const uint8_t LEDP[4][2] = {{FM1_PH, 6}, {FM1_PH, 9}, {FM1_PA, 9}, {FM1_PA, 10}};
+-    const uint32_t rows_a = (1u << 0) | (1u << 5) | (1u << 6) | (1u << 7) | (1u << 8);
+-    const uint32_t sr = (1u << 1) | (1u << 3) | (1u << 4), row_b = 1u << 7;
+-    uint32_t i;
+-    for (i = 0; i < 4u; i++) {
+-        uint32_t p = LEDP[i][0], m = 1u << LEDP[i][1];
+-        FM1_PR(p, FM1_DIE) |= m;
+-        FM1_PR(p, FM1_OUT) &= ~m;
+-        FM1_PR(p, FM1_DIR) &= ~m;
+-        FM1_PR(p, FM1_HD0) |= m;
+-        FM1_PR(p, FM1_HD) |= m;
+-    }
+-    FM1_PR(FM1_PA, FM1_DIE) |= rows_a;
+-    FM1_PR(FM1_PA, FM1_DIR) |= rows_a;
+-    FM1_PR(FM1_PA, FM1_PD) &= ~rows_a;
+-    FM1_PR(FM1_PA, FM1_PU) |= rows_a;
+-    FM1_PR(FM1_PB, FM1_DIE) |= row_b;
+-    FM1_PR(FM1_PB, FM1_DIR) |= row_b;
+-    FM1_PR(FM1_PB, FM1_PD) &= ~row_b;
+-    FM1_PR(FM1_PB, FM1_PU) |= row_b;
+-    FM1_PR(FM1_PA, FM1_DIE) |= sr;
+-    FM1_PR(FM1_PA, FM1_PU) &= ~sr;
+-    FM1_PR(FM1_PA, FM1_PD) &= ~sr;
+-    FM1_PR(FM1_PA, FM1_OUT) &= ~sr;
+-    FM1_PR(FM1_PA, FM1_DIR) &= ~sr;
+-    fm1__sr_word(0xFFFFu);
+-    for (i = 0; i < FM1_NENC; i++)
+-        fm1_in.enc_prev[i] = fm1_in.enc_last[i] = 0xFF;   /* seeded by the first frame */
+-}
+-
+-static void fm1__key(uint32_t id, uint32_t closed)
+-{
+-    volatile uint8_t *c = &fm1_in.cnt[id];
+-    uint32_t on;
+-    if (closed) {
+-        if (*c < FM1_DEBOUNCE)
+-            (*c)++;
+-    } else if (*c) {
+-        (*c)--;
+-    }
+-    if (*c == FM1_DEBOUNCE)
+-        on = 1;
+-    else if (*c == 0)
+-        on = 0;
+-    else
+-        return;
+-    if (id >= 14u) {
+-        if (on) {
+-            if (!(fm1_in.notes & (1u << (id - 14u))))
+-                fm1_in.notes_pressed |= 1u << (id - 14u);
+-            fm1_in.notes |= 1u << (id - 14u);
+-        }
+-        else
+-            fm1_in.notes &= ~(1u << (id - 14u));
+-    } else if (on != ((fm1_in.buttons >> id) & 1u)) {
+-        fm1_in.buttons ^= 1u << id;
+-        if (on)
+-            fm1_in.pressed |= 1u << id;
+-        else
+-            fm1_in.released |= 1u << id;
+-    }
+-}
+-
+-static void fm1__frame(void);
+-
+-static void fm1_input_scan(void)
+-{
+-    uint32_t p;
+-    for (p = 0; p < FM1_NCOL; p++) {
+-        fm1__led_lines(0);
+-        fm1__sr_word(0xFFFFu ^ (1u << p) ^ (p < 2u ? 1u << (11u + p) : 0u));
+-        fm1__wait(FM1_SETTLE_US);
+-        fm1_in.raw[p] = (uint8_t)fm1__rows();
+-        fm1__led_lines(fm1_led[p]);
+-        fm1__wait(FM1_LED_US);
+-    }
+-    fm1__led_lines(0);
+-    fm1__frame();
+-}
+-
+-static void fm1__frame(void)
+-{
+-    uint32_t p, r, e;
+-    for (p = 0; p < FM1_NCOL; p++)
+-        for (r = 1; r < 5u; r++)
+-            if (FM1_KEYMAP[r][p] >= 0)
+-                fm1__key((uint32_t)FM1_KEYMAP[r][p], (fm1_in.raw[p] >> r) & 1u);
+-    for (e = 0; e < FM1_NENC; e++) {               /* quadrature decoder + detents */
+-        const uint8_t *m = FM1_ENC[e];
+-        uint32_t cur = ((fm1_in.raw[m[0]] >> m[1]) & 1u) << 1 | ((fm1_in.raw[m[2]] >> m[3]) & 1u);
+-        uint32_t idx;
+-        volatile int8_t *sub = &fm1_in.enc_sub[e];
+-        /* X0X: no two-scan filter. A state had to be seen on two scans running (2.2 ms) to count,
+-         * so a fast turn, whose states last less than that, did not move the knob at all. The
+-         * 1.1 ms between scans is longer than a contact bounce, and a step still needs >= 2 net
+-         * transitions between detents, so a glitch cannot make one. */
+-        if (cur != fm1_in.enc_last[e]) {
+-            fm1_in.enc_last[e] = (uint8_t)cur;
+-            fm1_in.enc_still[e] = 0;
+-        }
+-        if (fm1_in.enc_prev[e] == 0xFF) {          /* first frame: the knob rests here */
+-            fm1_in.enc_prev[e] = (uint8_t)cur;
+-            fm1_in.enc_rest[e] = (uint8_t)(1u << cur);
+-            fm1_in.enc_learnt[e] = 0;              /* to be confirmed after FM1_REST_FRAMES */
+-        }
+-        if (fm1_in.enc_still[e] < 0xFFFFu) {
+-            /* learn detent states: one state, or a complementary pair (00/11 or
+-             * 01/10). Anything else restarts the set; with 3-4 rest states every
+-             * arrival would look like a detent with |sub| < 2. The first rest (the
+-             * boot seed confirmed or replaced) after FM1_REST_FRAMES; any change to
+-             * a learned rest only after FM1_RELEARN_FRAMES (see there). */
+-            uint32_t n = ++fm1_in.enc_still[e];
+-            if (n == FM1_REST_FRAMES && !fm1_in.enc_learnt[e]) {
+-                fm1_in.enc_rest[e] = (uint8_t)(1u << cur);
+-                fm1_in.enc_learnt[e] = 1;
+-            } else if (n == FM1_RELEARN_FRAMES) {
+-                uint32_t r = fm1_in.enc_rest[e], bit = 1u << cur, comp = 1u << (cur ^ 3u);
+-                if (!(r & bit))
+-                    fm1_in.enc_rest[e] = (uint8_t)(r == comp ? (r | bit) : bit);
+-            }
+-        }
+-        if (cur == fm1_in.enc_prev[e])
+-            continue;
+-        idx = (uint32_t)fm1_in.enc_prev[e] << 2 | cur;
+-        if ((0x4182u >> idx) & 1u) {
+-            (*sub)++;
+-            fm1_in.enc_dir[e] = 1;
+-        } else if ((0x2814u >> idx) & 1u) {
+-            (*sub)--;
+-            fm1_in.enc_dir[e] = -1;
+-        } else {                                   /* both lines changed: a state skipped (a flick) */
+-            *sub = (int8_t)(*sub + 2 * fm1_in.enc_dir[e]);   /* two more the way it was going */
+-        }
+-        fm1_in.enc_prev[e] = (uint8_t)cur;
+-        if ((fm1_in.enc_rest[e] >> cur) & 1u) {    /* back on a detent */
+-            if (*sub >= 2)
+-                fm1_in.enc_steps[e]++;
+-            else if (*sub <= -2)
+-                fm1_in.enc_steps[e]--;
+-            *sub = 0;
+-        }
+-    }
+-    fm1_in.frames++;
+-}
+-
+-/* one column per call, from a timer ISR (see top) */
+-static uint8_t fm1__tick_col;
+-static void fm1_input_tick(void)
+-{
+-    uint32_t p = fm1__tick_col, n = p + 1u == FM1_NCOL ? 0u : p + 1u;
+-    fm1__led_lines(0);
+-    fm1_in.raw[p] = (uint8_t)fm1__rows();          /* column p has been latched one tick */
+-    fm1__sr_word(0xFFFFu ^ (1u << n) ^ (n < 2u ? 1u << (11u + n) : 0u));
+-    fm1__led_lines(fm1_led[n] | (fm1_led_dim_div && fm1__dim_frame == 0u ? fm1_led_dim[n] : 0u));
+-    fm1__tick_col = (uint8_t)n;
+-    if (n == 0u) {
+-        if (++fm1__dim_frame >= fm1_led_dim_div)
+-            fm1__dim_frame = 0;
+-        fm1__frame();
+-    }
+-}
+-
+-/* main-loop critical section against fm1_input_tick (main loop only: it
+- * re-enables interrupts unconditionally) */
+-static inline uint32_t fm1__lock(void)
+-{
+-    __asm__ volatile("cli" ::: "memory");
+-    return 0;
+-}
+-static inline void fm1__unlock(uint32_t v)
+-{
+-    (void)v;
+-    __asm__ volatile("csync\n\tsti" ::: "memory");
+-}
+-
+-/* detent steps turned since the last call, + = clockwise */
+-static int32_t fm1_enc_take(uint32_t e)
+-{
+-    uint32_t k = fm1__lock();
+-    int32_t s = fm1_in.enc_steps[e];
+-    fm1_in.enc_steps[e] = 0;
+-    fm1__unlock(k);
+-    return s;
+-}
+-
+-static uint32_t fm1_input_edges(uint32_t *released)
+-{
+-    uint32_t k = fm1__lock();
+-    uint32_t p = fm1_in.pressed;
+-    if (released)
+-        *released = fm1_in.released;
+-    fm1_in.pressed = fm1_in.released = 0;
+-    fm1__unlock(k);
+-    return p;
+-}
+-
+-static uint32_t fm1_input_note_edges(void)
+-{
+-    uint32_t k = fm1__lock();
+-    uint32_t p = fm1_in.notes_pressed;
+-    fm1_in.notes_pressed = 0;
+-    fm1__unlock(k);
+-    return p;
+-}
+-
+-/* LED of key id (button 0..13 or note key 14..40) */
+-static void fm1_led_key(uint32_t id, int on)
+-{
+-    uint32_t p, r;
+-    for (p = 0; p < FM1_NCOL; p++)
+-        for (r = 1; r < 5u; r++)
+-            if (FM1_KEYMAP[r][p] == (int8_t)id) {
+-                if (on)
+-                    fm1_led[p] |= (uint8_t)(1u << r);
+-                else
+-                    fm1_led[p] &= (uint8_t)~(1u << r);
+-            }
+-}
++/* SPDX-License-Identifier: GPL-3.0-only
++ * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
++/* FM-1 input HAL: key/button/encoder matrix and LEDs.
++ *
++ * One 11-column x 6-row diode matrix behind a 2x74HC595 chain (PA4 SER, PA3
++ * SRCLK, PA1 RCLK), bit-banged and polled; rows PA0, PA5..PA8, PB7 with
++ * pull-ups (low = closed). LED lines PH6/PH9/PA9/PA10 light the LED on the
++ * same column, row PA7/PA8/PA5/PA6 respectively.
++ *
++ *   fm1_input_init();
++ *   polled:  for (;;) { fm1_input_scan(); ... }
++ *   IRQ:     call fm1_input_tick() from a ~10 kHz timer ISR; it advances one
++ *            column per call (rows are sampled one tick after the column was
++ *            latched, LEDs stay lit in between) and processes a frame every
++ *            FM1_NCOL ticks. The main loop reads fm1_in.notes / buttons and
++ *            takes edges/steps with fm1_input_edges() / fm1_enc_take().
++ *
++ * fm1_input_scan() runs one full frame (11 columns, ~0.6 ms) and calls
++ * FM1_INPUT_IDLE() while it waits.
++ * Keys/buttons: integrating debounce of FM1_DEBOUNCE frames.
++ * Encoders: quadrature decoder (+ = clockwise) with detent counting: the
++ * states an encoder rests in are learned, and a step is emitted only on
++ * reaching a rest state after >= 2 net transitions. One click = one step at
++ * any speed, whether a detent is a half or a full quadrature cycle. The first
++ * rest is learned after FM1_REST_FRAMES still; changing it, or adding its
++ * complement, takes FM1_RELEARN_FRAMES still (about 1 s; see there).
++ * fm1_enc_take() returns the steps.
++ * LEDs: set fm1_led[col] (packed row bits, bit1 PA5..bit4 PA8); they are lit
++ * while that column is selected. fm1_led_key/btn helpers address them by id.
++ * fm1_led_dim[col] / fm1_led_dim_div: the same, dim (see there).
++ */
++#pragma once
++#include <stdint.h>
++#include "fm1_time.h"
++#include "fm1_gpio.h"
++
++#ifndef FM1_INPUT_IDLE
++#define FM1_INPUT_IDLE() ((void)0)
++#endif
++#ifndef FM1_LED_US
++#define FM1_LED_US 40u           /* LED on-time per column (brightness vs scan rate) */
++#endif
++#define FM1_DEBOUNCE 8u           /* frames (~0.6 ms each) */
++#define FM1_SETTLE_US 10u
++#define FM1_REST_FRAMES 40u       /* still this long = a detent position: ~44 ms at the tick's ~900 frames/s */
++/* (1.6.2) still this long to change a learned rest or add its complement: ~1 s at ~900 frames/s. A knob
++ * whose click is a full quadrature cycle sits on the complement halfway through a click; a slow turn
++ * that paused there for FM1_REST_FRAMES learned it as a second rest, and then every click counted two
++ * steps (PRESETS jumping two pieces, PLAN-encoder-1.6.2) until a pause on a quarter state reset it. That
++ * halfway point is mechanically unstable, so a knob doesn't sit there for a second; a half-cycle knob
++ * rests on both states indefinitely and learns its pair in its first second at the other one. */
++#define FM1_RELEARN_FRAMES 900u
++#define FM1_NCOL 11u
++#define FM1_NKEY 41u              /* ids: 0..13 buttons, 14..40 note keys */
++#define FM1_NENC 7u
++
++
++/* key id at (physical column, packed row bit), -1 = none */
++static const int8_t FM1_KEYMAP[6][FM1_NCOL] = {
++    {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},          /* PA0: encoders */
++    { 5, 11,  4, 10,  3,  9,  2,  8, -1, -1, -1},          /* PA5 */
++    {34, 35, 36, 37, 38, 40, 39, 13,  7,  6, 12},          /* PA6 */
++    {23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33},          /* PA7 */
++    { 0,  1, 15, 14, 17, 16, 19, 18, 20, 21, 22},          /* PA8 */
++    {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},          /* PB7: encoder 6 */
++};
++/* encoder i: A at (col, row bit), B at (col, row bit) */
++static const uint8_t FM1_ENC[FM1_NENC][4] = {
++    {0, 0, 1, 0}, {2, 0, 3, 0}, {8, 1, 9, 1}, {8, 0, 9, 0}, {6, 0, 7, 0}, {4, 0, 5, 0}, {0, 5, 1, 5},
++};
++enum { FM1_BTN_OCT_DOWN = 0, FM1_BTN_OCT_UP = 1 };
++
++static const int8_t FM1_LED_PORT[6] = {-1, FM1_PA, FM1_PA, FM1_PH, FM1_PH, -1};
++static const uint8_t FM1_LED_BIT[6] = {0, 9, 10, 6, 9, 0};
++
++static volatile struct {
++    uint32_t notes;              /* debounced: bit n = note key n (0 = F3 .. 26 = G5) */
++    uint32_t buttons;            /* debounced: bit i = button i (0..13) */
++    uint32_t pressed, released;  /* button edges since the last fm1_input_edges() */
++    uint32_t notes_pressed;      /* note-key press edges since the last fm1_input_note_edges() */
++    uint8_t raw[FM1_NCOL];       /* last frame, packed rows, 1 = closed */
++    uint8_t cnt[FM1_NKEY];
++    uint8_t enc_prev[FM1_NENC], enc_last[FM1_NENC];
++    uint8_t enc_rest[FM1_NENC];  /* learned rest (detent) states, bit per state */
++    uint8_t enc_learnt[FM1_NENC]; /* 1: the first rest has been learned (FM1_REST_FRAMES still) */
++    uint16_t enc_still[FM1_NENC]; /* frames since the last state change (saturates) */
++    int8_t enc_sub[FM1_NENC];    /* net transitions since the last rest state */
++    int8_t enc_dir[FM1_NENC];    /* the last valid transition: +1 / -1 (0: none yet) */
++    int16_t enc_steps[FM1_NENC]; /* + = clockwise */
++    uint32_t frames;
++} fm1_in;
++static uint8_t fm1_led[FM1_NCOL];
++/* dim LEDs, lit on one scan frame in fm1_led_dim_div (tick mode only; 0 = off). The frame rate is
++ * ~900 Hz, so up to a divisor of ~6 they read as steady, at 1/div of full brightness. */
++static uint8_t fm1_led_dim[FM1_NCOL];
++static volatile uint8_t fm1_led_dim_div;
++static uint8_t fm1__dim_frame;
++
++static void fm1__led_lines(uint32_t rowmask)
++{
++    uint32_t r;
++    for (r = 1; r < 5u; r++) {
++        if (rowmask & (1u << r))
++            FM1_PR(FM1_LED_PORT[r], FM1_OUT) |= 1u << FM1_LED_BIT[r];
++        else
++            FM1_PR(FM1_LED_PORT[r], FM1_OUT) &= ~(1u << FM1_LED_BIT[r]);
++    }
++}
++
++static void fm1__sr_word(uint32_t w)
++{
++    uint32_t i;
++    for (i = 0; i < 16u; i++) {
++        if (w & (0x8000u >> i))
++            FM1_PR(FM1_PA, FM1_OUT) |= 1u << 4;
++        else
++            FM1_PR(FM1_PA, FM1_OUT) &= ~(1u << 4);
++        FM1_PR(FM1_PA, FM1_OUT) |= 1u << 3;     /* each SFR write is far slower than the 595 needs */
++        FM1_PR(FM1_PA, FM1_OUT) &= ~(1u << 3);
++    }
++    FM1_PR(FM1_PA, FM1_OUT) |= 1u << 1;
++    FM1_PR(FM1_PA, FM1_OUT) &= ~(1u << 1);
++}
++
++static uint32_t fm1__rows(void)
++{
++    uint32_t a = FM1_PR(FM1_PA, FM1_IN), b = FM1_PR(FM1_PB, FM1_IN);
++    return (~((a & 1u) | ((a >> 4) & 0x1Eu) | ((b >> 2) & 0x20u))) & 0x3Fu;
++}
++
++static void fm1__wait(uint32_t us)
++{
++    uint32_t t0 = fm1_ticks(), span = us * FM1_TICKS_PER_US;
++    while ((uint32_t)(fm1_ticks() - t0) < span)
++        FM1_INPUT_IDLE();
++}
++
++static void fm1_input_init(void)
++{
++    static const uint8_t LEDP[4][2] = {{FM1_PH, 6}, {FM1_PH, 9}, {FM1_PA, 9}, {FM1_PA, 10}};
++    const uint32_t rows_a = (1u << 0) | (1u << 5) | (1u << 6) | (1u << 7) | (1u << 8);
++    const uint32_t sr = (1u << 1) | (1u << 3) | (1u << 4), row_b = 1u << 7;
++    uint32_t i;
++    for (i = 0; i < 4u; i++) {
++        uint32_t p = LEDP[i][0], m = 1u << LEDP[i][1];
++        FM1_PR(p, FM1_DIE) |= m;
++        FM1_PR(p, FM1_OUT) &= ~m;
++        FM1_PR(p, FM1_DIR) &= ~m;
++        FM1_PR(p, FM1_HD0) |= m;
++        FM1_PR(p, FM1_HD) |= m;
++    }
++    FM1_PR(FM1_PA, FM1_DIE) |= rows_a;
++    FM1_PR(FM1_PA, FM1_DIR) |= rows_a;
++    FM1_PR(FM1_PA, FM1_PD) &= ~rows_a;
++    FM1_PR(FM1_PA, FM1_PU) |= rows_a;
++    FM1_PR(FM1_PB, FM1_DIE) |= row_b;
++    FM1_PR(FM1_PB, FM1_DIR) |= row_b;
++    FM1_PR(FM1_PB, FM1_PD) &= ~row_b;
++    FM1_PR(FM1_PB, FM1_PU) |= row_b;
++    FM1_PR(FM1_PA, FM1_DIE) |= sr;
++    FM1_PR(FM1_PA, FM1_PU) &= ~sr;
++    FM1_PR(FM1_PA, FM1_PD) &= ~sr;
++    FM1_PR(FM1_PA, FM1_OUT) &= ~sr;
++    FM1_PR(FM1_PA, FM1_DIR) &= ~sr;
++    fm1__sr_word(0xFFFFu);
++    for (i = 0; i < FM1_NENC; i++)
++        fm1_in.enc_prev[i] = fm1_in.enc_last[i] = 0xFF;   /* seeded by the first frame */
++}
++
++static void fm1__key(uint32_t id, uint32_t closed)
++{
++    volatile uint8_t *c = &fm1_in.cnt[id];
++    uint32_t on;
++    if (closed) {
++        if (*c < FM1_DEBOUNCE)
++            (*c)++;
++    } else if (*c) {
++        (*c)--;
++    }
++    if (*c == FM1_DEBOUNCE)
++        on = 1;
++    else if (*c == 0)
++        on = 0;
++    else
++        return;
++    if (id >= 14u) {
++        if (on) {
++            if (!(fm1_in.notes & (1u << (id - 14u))))
++                fm1_in.notes_pressed |= 1u << (id - 14u);
++            fm1_in.notes |= 1u << (id - 14u);
++        }
++        else
++            fm1_in.notes &= ~(1u << (id - 14u));
++    } else if (on != ((fm1_in.buttons >> id) & 1u)) {
++        fm1_in.buttons ^= 1u << id;
++        if (on)
++            fm1_in.pressed |= 1u << id;
++        else
++            fm1_in.released |= 1u << id;
++    }
++}
++
++static void fm1__frame(void);
++
++static void fm1_input_scan(void)
++{
++    uint32_t p;
++    for (p = 0; p < FM1_NCOL; p++) {
++        fm1__led_lines(0);
++        fm1__sr_word(0xFFFFu ^ (1u << p) ^ (p < 2u ? 1u << (11u + p) : 0u));
++        fm1__wait(FM1_SETTLE_US);
++        fm1_in.raw[p] = (uint8_t)(fm1__rows()
++#ifdef FM1BS_HELD
++        | fm1bs_held_raw[p]   /* FM-1 Big Screen: the app's presses (fm1bs_mirror.c) */
++#endif
++        );
++        fm1__led_lines(fm1_led[p]);
++        fm1__wait(FM1_LED_US);
++    }
++    fm1__led_lines(0);
++    fm1__frame();
++}
++
++static void fm1__frame(void)
++{
++    uint32_t p, r, e;
++    for (p = 0; p < FM1_NCOL; p++)
++        for (r = 1; r < 5u; r++)
++            if (FM1_KEYMAP[r][p] >= 0)
++                fm1__key((uint32_t)FM1_KEYMAP[r][p], (fm1_in.raw[p] >> r) & 1u);
++    for (e = 0; e < FM1_NENC; e++) {               /* quadrature decoder + detents */
++        const uint8_t *m = FM1_ENC[e];
++        uint32_t cur = ((fm1_in.raw[m[0]] >> m[1]) & 1u) << 1 | ((fm1_in.raw[m[2]] >> m[3]) & 1u);
++        uint32_t idx;
++        volatile int8_t *sub = &fm1_in.enc_sub[e];
++        /* X0X: no two-scan filter. A state had to be seen on two scans running (2.2 ms) to count,
++         * so a fast turn, whose states last less than that, did not move the knob at all. The
++         * 1.1 ms between scans is longer than a contact bounce, and a step still needs >= 2 net
++         * transitions between detents, so a glitch cannot make one. */
++        if (cur != fm1_in.enc_last[e]) {
++            fm1_in.enc_last[e] = (uint8_t)cur;
++            fm1_in.enc_still[e] = 0;
++        }
++        if (fm1_in.enc_prev[e] == 0xFF) {          /* first frame: the knob rests here */
++            fm1_in.enc_prev[e] = (uint8_t)cur;
++            fm1_in.enc_rest[e] = (uint8_t)(1u << cur);
++            fm1_in.enc_learnt[e] = 0;              /* to be confirmed after FM1_REST_FRAMES */
++        }
++        if (fm1_in.enc_still[e] < 0xFFFFu) {
++            /* learn detent states: one state, or a complementary pair (00/11 or
++             * 01/10). Anything else restarts the set; with 3-4 rest states every
++             * arrival would look like a detent with |sub| < 2. The first rest (the
++             * boot seed confirmed or replaced) after FM1_REST_FRAMES; any change to
++             * a learned rest only after FM1_RELEARN_FRAMES (see there). */
++            uint32_t n = ++fm1_in.enc_still[e];
++            if (n == FM1_REST_FRAMES && !fm1_in.enc_learnt[e]) {
++                fm1_in.enc_rest[e] = (uint8_t)(1u << cur);
++                fm1_in.enc_learnt[e] = 1;
++            } else if (n == FM1_RELEARN_FRAMES) {
++                uint32_t r = fm1_in.enc_rest[e], bit = 1u << cur, comp = 1u << (cur ^ 3u);
++                if (!(r & bit))
++                    fm1_in.enc_rest[e] = (uint8_t)(r == comp ? (r | bit) : bit);
++            }
++        }
++        if (cur == fm1_in.enc_prev[e])
++            continue;
++        idx = (uint32_t)fm1_in.enc_prev[e] << 2 | cur;
++        if ((0x4182u >> idx) & 1u) {
++            (*sub)++;
++            fm1_in.enc_dir[e] = 1;
++        } else if ((0x2814u >> idx) & 1u) {
++            (*sub)--;
++            fm1_in.enc_dir[e] = -1;
++        } else {                                   /* both lines changed: a state skipped (a flick) */
++            *sub = (int8_t)(*sub + 2 * fm1_in.enc_dir[e]);   /* two more the way it was going */
++        }
++        fm1_in.enc_prev[e] = (uint8_t)cur;
++        if ((fm1_in.enc_rest[e] >> cur) & 1u) {    /* back on a detent */
++            if (*sub >= 2)
++                fm1_in.enc_steps[e]++;
++            else if (*sub <= -2)
++                fm1_in.enc_steps[e]--;
++            *sub = 0;
++        }
++    }
++    fm1_in.frames++;
++}
++
++/* one column per call, from a timer ISR (see top) */
++static uint8_t fm1__tick_col;
++static void fm1_input_tick(void)
++{
++    uint32_t p = fm1__tick_col, n = p + 1u == FM1_NCOL ? 0u : p + 1u;
++    fm1__led_lines(0);
++    fm1_in.raw[p] = (uint8_t)(fm1__rows()
++#ifdef FM1BS_HELD
++        | fm1bs_held_raw[p]   /* FM-1 Big Screen: the app's presses (fm1bs_mirror.c) */
++#endif
++        );          /* column p has been latched one tick */
++    fm1__sr_word(0xFFFFu ^ (1u << n) ^ (n < 2u ? 1u << (11u + n) : 0u));
++    fm1__led_lines(fm1_led[n] | (fm1_led_dim_div && fm1__dim_frame == 0u ? fm1_led_dim[n] : 0u));
++    fm1__tick_col = (uint8_t)n;
++    if (n == 0u) {
++        if (++fm1__dim_frame >= fm1_led_dim_div)
++            fm1__dim_frame = 0;
++        fm1__frame();
++    }
++}
++
++/* main-loop critical section against fm1_input_tick (main loop only: it
++ * re-enables interrupts unconditionally) */
++static inline uint32_t fm1__lock(void)
++{
++    __asm__ volatile("cli" ::: "memory");
++    return 0;
++}
++static inline void fm1__unlock(uint32_t v)
++{
++    (void)v;
++    __asm__ volatile("csync\n\tsti" ::: "memory");
++}
++
++/* detent steps turned since the last call, + = clockwise */
++static int32_t fm1_enc_take(uint32_t e)
++{
++    uint32_t k = fm1__lock();
++    int32_t s = fm1_in.enc_steps[e];
++    fm1_in.enc_steps[e] = 0;
++    fm1__unlock(k);
++    return s;
++}
++
++static uint32_t fm1_input_edges(uint32_t *released)
++{
++    uint32_t k = fm1__lock();
++    uint32_t p = fm1_in.pressed;
++    if (released)
++        *released = fm1_in.released;
++    fm1_in.pressed = fm1_in.released = 0;
++    fm1__unlock(k);
++    return p;
++}
++
++static uint32_t fm1_input_note_edges(void)
++{
++    uint32_t k = fm1__lock();
++    uint32_t p = fm1_in.notes_pressed;
++    fm1_in.notes_pressed = 0;
++    fm1__unlock(k);
++    return p;
++}
++
++/* LED of key id (button 0..13 or note key 14..40) */
++static void fm1_led_key(uint32_t id, int on)
++{
++    uint32_t p, r;
++    for (p = 0; p < FM1_NCOL; p++)
++        for (r = 1; r < 5u; r++)
++            if (FM1_KEYMAP[r][p] == (int8_t)id) {
++                if (on)
++                    fm1_led[p] |= (uint8_t)(1u << r);
++                else
++                    fm1_led[p] &= (uint8_t)~(1u << r);
++            }
++}
+diff --git a/firmware/src/app/main_fm1.c b/firmware/src/app/main_fm1.c
+index ed723ed..8e71907 100644
+--- a/firmware/src/app/main_fm1.c
++++ b/firmware/src/app/main_fm1.c
+@@ -233,6 +233,9 @@ static void safe_main(void)
+             fm1_reboot();
+         }
+         ota_service();
++#if FM1_BIG_SCREEN
++        fm1bs_service();                        /* FM-1 Big Screen (fm1bs_mirror.c) */
++#endif
+         if (usb.ota_req) {
+             usb.ota_req = 0;
+             if (flash_ok)
+@@ -359,6 +362,9 @@ static void fm1_main(void)
+             }
+         }
+         ota_service();                              /* M-UPGRADE handshake (other SysEx is dropped) */
++#if FM1_BIG_SCREEN
++        fm1bs_service();                        /* FM-1 Big Screen (fm1bs_mirror.c) */
++#endif
+         if (usb.ota_req) {
+             usb.ota_req = 0;
+             ax_play(0);
+diff --git a/firmware/src/lcd.c b/firmware/src/lcd.c
+index 88a677f..196ce50 100644
+--- a/firmware/src/lcd.c
++++ b/firmware/src/lcd.c
+@@ -1,134 +1,219 @@
+-/* SPDX-License-Identifier: GPL-3.0-only
+- * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
+-/* ST7789-class 240x240 panel on SPI1: PC9 CLK, PC10 DO, PC7 CS, PC8 D/C,
+- * backlight PA2 active low. Polled DMA transfers; every source buffer must be
+- * in RAM. A pixel transfer is left running (lcd_busy): the next LCD access, or
+- * a write to its source buffer (lcd_sync), waits for it, so the main loop works
+- * while the last strip of a frame goes out. */
+-/* pins and SPI1: hal/fm1_lcd_hw.h */
+-#ifndef LCD_BAUD
+-#define LCD_BAUD 0u                /* lsb/(BAUD+1): 0 = 60 MHz (~44 MHz effective, measured). Felucca's
+-                                    * 4 (12 MHz) took 23 ms for a 240x72 strip, longer than the panel's
+-                                    * 16.7 ms refresh: tearing. ST7789: <= ~62 MHz. The FM-1 has no TE
+-                                    * line; the panel's scanline can be read (RDSCL on the data wire), but
+-                                    * timing writes to it did not stop the tearing on hardware. */
+-#endif
+-
+-static uint8_t lcd_small[64];
+-static uint8_t lcd_busy;           /* a lcd_data DMA may still run; CS is low */
+-
+-static void lcd_spin(uint32_t n)
+-{
+-    for (volatile uint32_t i = 0; i < n; i++)
+-        ;
+-}
+-
+-static void lcd_sync(void)          /* finish the running transfer (before touching its buffer) */
+-{
+-    if (!lcd_busy)
+-        return;
+-    fm1_lcd_wait();
+-    fm1_lcd_deselect();
+-    lcd_busy = 0;
+-}
+-
+-static void lcd_cmd(uint8_t c)
+-{
+-    lcd_sync();
+-    fm1_lcd_send_cmd(c);
+-    fm1_lcd_wait();
+-    fm1_lcd_deselect();
+-}
+-
+-static void lcd_data(const void *p, uint32_t n)
+-{
+-    if (!n)
+-        return;                    /* SPI_CNT = 0 never completes */
+-    lcd_sync();
+-    fm1_lcd_send_data(p, n);
+-    lcd_busy = 1;                  /* completed by lcd_sync */
+-}
+-
+-static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
+-{
+-    lcd_sync();
+-    lcd_small[0] = (uint8_t)(x0 >> 8);
+-    lcd_small[1] = (uint8_t)x0;
+-    lcd_small[2] = (uint8_t)(x1 >> 8);
+-    lcd_small[3] = (uint8_t)x1;
+-    lcd_cmd(0x2A);
+-    lcd_data(lcd_small, 4);
+-    lcd_small[4] = (uint8_t)(y0 >> 8);       /* own bytes: the x transfer may still read [0..3] */
+-    lcd_small[5] = (uint8_t)y0;
+-    lcd_small[6] = (uint8_t)(y1 >> 8);
+-    lcd_small[7] = (uint8_t)y1;
+-    lcd_cmd(0x2B);
+-    lcd_data(lcd_small + 4, 4);
+-    lcd_cmd(0x2C);
+-}
+-
+-static uint16_t lcd_fillbuf[240];
+-
+-static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
+-{
+-    uint32_t i, n, k, sw = (uint16_t)((c >> 8) | (c << 8));
+-    if (!w || !h || x >= 240u || y >= 240u)
+-        return;
+-    if (x + w > 240u)
+-        w = 240u - x;
+-    if (y + h > 240u)
+-        h = 240u - y;
+-    lcd_sync();
+-    k = 240u / w * w;                       /* whole rows per transfer (narrow fills: one DMA) */
+-    for (i = 0; i < k; i++)
+-        lcd_fillbuf[i] = (uint16_t)sw;
+-    lcd_window(x, y, x + w - 1u, y + h - 1u);
+-    for (n = w * h; n; n -= k) {
+-        if (k > n)
+-            k = n;
+-        lcd_data(lcd_fillbuf, k * 2u);
+-    }
+-}
+-
+-static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
+-{
+-    if (!w || !h)
+-        return;
+-    lcd_window(x, y, x + w - 1u, y + h - 1u);
+-    lcd_data(px, w * h * 2u);
+-}
+-
+-/* ST7789V init: reset, then 16-bit colour, scan direction and IPS inversion;
+- * voltage and gamma stay at the defaults. Format: cmd, n, n data bytes;
+- * cmd 0x00 = wait (data byte: ~ms). */
+-static const uint8_t LCD_SEQ[] = {
+-    0x01, 0,                     /* SWRESET */
+-    0x00, 1, 150,
+-    0x11, 0,                     /* SLPOUT */
+-    0x00, 1, 120,
+-    0x3A, 1, 0x55,               /* COLMOD: RGB565 */
+-    0x36, 1, 0x00,               /* MADCTL: top-left origin, RGB order */
+-    0x21, 0,                     /* INVON: IPS panel */
+-    0x13, 0,                     /* NORON */
+-};
+-
+-static void lcd_init(void)
+-{
+-    uint32_t r, x;
+-    fm1_lcd_hw_init();
+-    lcd_spin(2000000u);
+-    for (r = 0; r < sizeof LCD_SEQ; r += 2u + LCD_SEQ[r + 1u]) {
+-        if (LCD_SEQ[r] == 0x00u) {                       /* pseudo command: wait */
+-            lcd_spin(LCD_SEQ[r + 2u] * 25000u);          /* ~1 ms per unit (lcd_spin(3000000) ~ 120 ms) */
+-            continue;
+-        }
+-        lcd_cmd(LCD_SEQ[r]);
+-        for (x = 0; x < LCD_SEQ[r + 1u]; x++)
+-            lcd_small[x] = LCD_SEQ[r + 2u + x];
+-        if (LCD_SEQ[r + 1u])
+-            lcd_data(lcd_small, LCD_SEQ[r + 1u]);
+-    }
+-    fm1_lcd_baud(LCD_BAUD);
+-    lcd_fill(0, 0, 240, 240, 0);
+-    lcd_cmd(0x29);
+-}
++/* SPDX-License-Identifier: GPL-3.0-only
++ * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
++/* ST7789-class 240x240 panel on SPI1: PC9 CLK, PC10 DO, PC7 CS, PC8 D/C,
++ * backlight PA2 active low. Polled DMA transfers; every source buffer must be
++ * in RAM. A pixel transfer is left running (lcd_busy): the next LCD access, or
++ * a write to its source buffer (lcd_sync), waits for it, so the main loop works
++ * while the last strip of a frame goes out. */
++/* pins and SPI1: hal/fm1_lcd_hw.h */
++#ifndef LCD_BAUD
++#define LCD_BAUD 0u                /* lsb/(BAUD+1): 0 = 60 MHz (~44 MHz effective, measured). Felucca's
++                                    * 4 (12 MHz) took 23 ms for a 240x72 strip, longer than the panel's
++                                    * 16.7 ms refresh: tearing. ST7789: <= ~62 MHz. The FM-1 has no TE
++                                    * line; the panel's scanline can be read (RDSCL on the data wire), but
++                                    * timing writes to it did not stop the tearing on hardware. */
++#endif
++
++static uint8_t lcd_small[64];
++static uint8_t lcd_busy;           /* a lcd_data DMA may still run; CS is low */
++
++static void lcd_spin(uint32_t n)
++{
++    for (volatile uint32_t i = 0; i < n; i++)
++        ;
++}
++
++static void lcd_sync(void)          /* finish the running transfer (before touching its buffer) */
++{
++    if (!lcd_busy)
++        return;
++    fm1_lcd_wait();
++    fm1_lcd_deselect();
++    lcd_busy = 0;
++}
++
++static void lcd_cmd(uint8_t c)
++{
++    lcd_sync();
++    fm1_lcd_send_cmd(c);
++    fm1_lcd_wait();
++    fm1_lcd_deselect();
++}
++
++static void lcd_data(const void *p, uint32_t n)
++{
++    if (!n)
++        return;                    /* SPI_CNT = 0 never completes */
++    lcd_sync();
++    fm1_lcd_send_data(p, n);
++    lcd_busy = 1;                  /* completed by lcd_sync */
++}
++
++static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
++{
++    lcd_sync();
++    lcd_small[0] = (uint8_t)(x0 >> 8);
++    lcd_small[1] = (uint8_t)x0;
++    lcd_small[2] = (uint8_t)(x1 >> 8);
++    lcd_small[3] = (uint8_t)x1;
++    lcd_cmd(0x2A);
++    lcd_data(lcd_small, 4);
++    lcd_small[4] = (uint8_t)(y0 >> 8);       /* own bytes: the x transfer may still read [0..3] */
++    lcd_small[5] = (uint8_t)y0;
++    lcd_small[6] = (uint8_t)(y1 >> 8);
++    lcd_small[7] = (uint8_t)y1;
++    lcd_cmd(0x2B);
++    lcd_data(lcd_small + 4, 4);
++    lcd_cmd(0x2C);
++}
++
++static uint16_t lcd_fillbuf[240];
++
++#if FM1_BIG_SCREEN
++static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c);   /* fm1bs_mirror.c */
++#if FM1BS_PIC
++static volatile uint8_t fm1bs_pic;   /* the brightness by the picture (fm1bs_panel.c) */
++static uint16_t fm1bs_pic_c(uint16_t c);
++static const uint16_t *fm1bs_pic_row(const uint16_t *px, uint32_t w, uint32_t x, uint32_t y);
++#if FM1BS_FX
++static volatile uint8_t fm1bs_fx;
++static const uint16_t *fm1bs_fx_fill(uint16_t c, uint32_t x, uint32_t y, uint32_t w);
++static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px);
++#define FM1BS_FX_ON fm1bs_fx
++#else
++#define FM1BS_FX_ON 0
++#endif
++#endif
++#endif
++#if FM1_BIG_SCREEN
++static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
++{
++    uint32_t i, n, k, sw = (uint16_t)((c >> 8) | (c << 8));
++    if (!w || !h || x >= 240u || y >= 240u)
++        return;
++    if (x + w > 240u)
++        w = 240u - x;
++    if (y + h > 240u)
++        h = 240u - y;
++    lcd_sync();
++    k = 240u / w * w;                       /* whole rows per transfer (narrow fills: one DMA) */
++    for (i = 0; i < k; i++)
++        lcd_fillbuf[i] = (uint16_t)sw;
++    lcd_window(x, y, x + w - 1u, y + h - 1u);
++    for (n = w * h; n; n -= k) {
++        if (k > n)
++            k = n;
++        lcd_data(lcd_fillbuf, k * 2u);
++    }
++}
++#else
++static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
++{
++    uint32_t i, n, k, sw = (uint16_t)((c >> 8) | (c << 8));
++    if (!w || !h || x >= 240u || y >= 240u)
++        return;
++    if (x + w > 240u)
++        w = 240u - x;
++    if (y + h > 240u)
++        h = 240u - y;
++    lcd_sync();
++    k = 240u / w * w;                       /* whole rows per transfer (narrow fills: one DMA) */
++    for (i = 0; i < k; i++)
++        lcd_fillbuf[i] = (uint16_t)sw;
++    lcd_window(x, y, x + w - 1u, y + h - 1u);
++    for (n = w * h; n; n -= k) {
++        if (k > n)
++            k = n;
++        lcd_data(lcd_fillbuf, k * 2u);
++    }
++}
++#endif
++#if FM1_BIG_SCREEN
++static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
++{
++    fm1bs_lcd(x, y, w, h, 0, 0, c);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_FX
++    if (FM1BS_FX_ON && w <= 240u) {   /* the sky (FM1BS_FX): a fill becomes rows of pixels */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_fx_fill(c, x, y + r_, w));
++        return;
++    }
++#endif
++#if FM1BS_PIC
++    lcd_fill_raw(x, y, w, h, fm1bs_pic_c(c));   /* the brightness: the picture (fm1bs_panel.c) */
++    return;
++#endif
++    lcd_fill_raw(x, y, w, h, c);
++}
++#endif
++
++
++#if FM1_BIG_SCREEN
++static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
++{
++    if (!w || !h)
++        return;
++    lcd_window(x, y, x + w - 1u, y + h - 1u);
++    lcd_data(px, w * h * 2u);
++}
++#else
++static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
++{
++    if (!w || !h)
++        return;
++    lcd_window(x, y, x + w - 1u, y + h - 1u);
++    lcd_data(px, w * h * 2u);
++}
++#endif
++#if FM1_BIG_SCREEN
++static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
++{
++    fm1bs_lcd(x, y, w, h, px, w, 0);       /* FM-1 Big Screen (fm1bs_mirror.c) */
++#if FM1BS_PIC
++    if ((fm1bs_pic < 16u || FM1BS_FX_ON) && w <= 240u) {   /* the brightness: the picture, row by row (fm1bs_panel.c) */
++        uint32_t r_;
++        for (r_ = 0; r_ < h; r_++)
++            lcd_blit_raw(x, y + r_, w, 1, fm1bs_pic_row(px + r_ * w, w, x, y + r_));
++        return;
++    }
++#endif
++    lcd_blit_raw(x, y, w, h, px);
++}
++#endif
++
++
++/* ST7789V init: reset, then 16-bit colour, scan direction and IPS inversion;
++ * voltage and gamma stay at the defaults. Format: cmd, n, n data bytes;
++ * cmd 0x00 = wait (data byte: ~ms). */
++static const uint8_t LCD_SEQ[] = {
++    0x01, 0,                     /* SWRESET */
++    0x00, 1, 150,
++    0x11, 0,                     /* SLPOUT */
++    0x00, 1, 120,
++    0x3A, 1, 0x55,               /* COLMOD: RGB565 */
++    0x36, 1, 0x00,               /* MADCTL: top-left origin, RGB order */
++    0x21, 0,                     /* INVON: IPS panel */
++    0x13, 0,                     /* NORON */
++};
++
++static void lcd_init(void)
++{
++    uint32_t r, x;
++    fm1_lcd_hw_init();
++    lcd_spin(2000000u);
++    for (r = 0; r < sizeof LCD_SEQ; r += 2u + LCD_SEQ[r + 1u]) {
++        if (LCD_SEQ[r] == 0x00u) {                       /* pseudo command: wait */
++            lcd_spin(LCD_SEQ[r + 2u] * 25000u);          /* ~1 ms per unit (lcd_spin(3000000) ~ 120 ms) */
++            continue;
++        }
++        lcd_cmd(LCD_SEQ[r]);
++        for (x = 0; x < LCD_SEQ[r + 1u]; x++)
++            lcd_small[x] = LCD_SEQ[r + 2u + x];
++        if (LCD_SEQ[r + 1u])
++            lcd_data(lcd_small, LCD_SEQ[r + 1u]);
++    }
++    fm1_lcd_baud(LCD_BAUD);
++    lcd_fill(0, 0, 240, 240, 0);
++    lcd_cmd(0x29);
++}
+diff --git a/firmware/src/main.c b/firmware/src/main.c
+index c0a02a9..b3bda50 100644
+--- a/firmware/src/main.c
++++ b/firmware/src/main.c
+@@ -3,6 +3,29 @@
+  * (Felucca's layout, by way of X0X, AMB-1 and DUB-1: the HAL is header-only, so everything that touches it is here).
+  * The instrument (dsp/axo.c) is a separate unit compiled at -O2 by tools/build.py; this one is
+  * -Os. Order matters. */
++/* FM-1 Big Screen (unofficial build, aikellogg.com): the screen over USB SysEx to FM-1 Big Screen */
++#include <stdint.h>
++#ifndef FM1_BIG_SCREEN
++#define FM1_BIG_SCREEN 1
++#endif
++#if FM1_BIG_SCREEN
++#ifndef SXQ
++#define SXQ 128u
++#endif
++#define FM1BS_MASTER 1
++#define FM1BS_SKIP 0
++#define SM_SECTION __attribute__((section(".pool")))
++#define FM1BS_GLOW(c) (fm1_led_dim[c])
++#include <stdint.h>
++#define FM1BS_HELD 1
++static volatile uint8_t fm1bs_held_raw[16];   /* the app's presses, per column (fm1bs_mirror.c) */
++#define FM1BS_PIC 1   /* the screen's brightness, by the picture (fm1bs_panel.c) */
++#define FM1BS_BUFFER 1536u
++#define FM1BS_NAME "AXO-1 2.6"
++static void fm1bs_service(void);   /* fm1bs_mirror.c */
++static void fm1bs_redraw(void);   /* the whole screen again: at the end of this file */
++static int32_t fm1bs_master = -1, fm1bs_master_pot = -1;   /* Big Knobs' MASTER (fm1bs_panel.c) */
++#endif
+ #include <stdint.h>
+ #include "fm1_time.h"
+ #include "fm1_sys.h"
+@@ -12,6 +35,23 @@
+ #include "fm1_timer.h"
+ #include "fm1_audio.h"
+ #include "fm1_adc.h"
++#if FM1_BIG_SCREEN
++/* Big Knobs: MASTER set from the app (fm1bs_mirror.c) until the real knob moves */
++static int32_t fm1bs_adc_read(uint32_t ch)
++{
++    int32_t v = fm1_adc_read(ch);
++    if (ch != FM1_ADC_MASTER || fm1bs_master < 0 || v < 0)
++        return v;
++    if (fm1bs_master_pot < 0)
++        fm1bs_master_pot = v;
++    else if (v > fm1bs_master_pot + 24 || v < fm1bs_master_pot - 24) {
++        fm1bs_master = -1;
++        return v;
++    }
++    return fm1bs_master;
++}
++#define fm1_adc_read fm1bs_adc_read
++#endif
+ #include "fm1_lcd_hw.h"
+ #include "fm1_flash.h"
+ #include "fm1_xip.h"
+@@ -130,4 +170,10 @@ static void ota_commit(const uint8_t *parm)
+ #include "app/panel.c"
+ #include "app/plat_fm1.c"
+ #include "app/ui.c"
++#if FM1_BIG_SCREEN
++#include "fm1bs_mirror.c"           /* FM-1 Big Screen (MIT) */
++#endif
+ #include "app/main_fm1.c"
++#if FM1_BIG_SCREEN
++static void fm1bs_redraw(void) { (void)0; }   /* FM-1 Big Screen: a new viewer gets the whole screen */
++#endif
+diff --git a/firmware/src/usb.c b/firmware/src/usb.c
+index ea0d1ba..17d178b 100644
+--- a/firmware/src/usb.c
++++ b/firmware/src/usb.c
+@@ -120,7 +120,9 @@ static uint8_t sx_frame[640];
+ static uint32_t sx_pos;
+ static volatile uint32_t sx_frame_len;
+ static volatile uint8_t sx_ready, sx_collect, sx_busy;
++#ifndef SXQ
+ #define SXQ 192u                                  /* WHERE: two whole announce.c SAYs (~85 packets each) fit */
++#endif
+ static uint32_t sx_out_q[SXQ];
+ static volatile uint32_t so_w, so_r;
+ #endif
+@@ -575,6 +577,9 @@ stall:
+ }
+ 
+ /* SysEx assembly: only short commands matter here */
++#if FM1_BIG_SCREEN
++int fm1bs_sysex(const uint8_t *m, unsigned n);   /* FM-1 Big Screen, Big Knobs (fm1bs_mirror.c) */
++#endif
+ static void sysex_byte(uint8_t b)
+ {
+     static const uint8_t UBOOT_KEY[6] = {0xF0, 0x22, 0x24, 0x35, 0x7D, 0xF7};
+@@ -604,6 +609,10 @@ static void sysex_byte(uint8_t b)
+             ok = usb.sysex[i] == UBOOT_KEY[i];
+         if (ok)
+             usb.uboot_req = 1;
++#if FM1_BIG_SCREEN
++        else if (usb.sx_len >= 6u && usb.sx_len <= 8u && usb.sysex[1] == 0x7D && usb.sysex[2] == 'F' && usb.sysex[3] == 'S')
++            fm1bs_sysex(usb.sysex, usb.sx_len);   /* FM-1 Big Screen hello, Big Knobs */
++#endif
+ #if FELUCCA_OTA
+         else if (usb.sx_len == 6u && usb.sysex[1] == 0x22 && usb.sysex[2] == 0x24 && usb.sysex[3] == 0x35 &&
+                  usb.sysex[4] == 0x7F)
+diff --git a/firmware/src/fm1bs_mirror.c b/firmware/src/fm1bs_mirror.c
+new file mode 100644
+index 0000000..0bd335c
+--- /dev/null
++++ b/firmware/src/fm1bs_mirror.c
+@@ -0,0 +1,168 @@
++/* SPDX-License-Identifier: MIT
++ * Copyright (c) 2026 Patrick F. Kellogg
++ *
++ * FM-1 Big Screen, added to a Felucca-family firmware by aikellogg.com/#/make-big-screen (unofficial build).
++ * While an app asks (F0 7D 'F' 'S' 00/01 F7, about once a second), every rectangle sent to the LCD (lcd.c) also goes
++ * out over USB MIDI SysEx, so FM-1 Big Screen (github.com/pfkellogg/fm1-mirror) shows the screen big. screen_mirror.c
++ * makes the messages; this is the glue: the hello from usb.c sysex_byte, sending through usb.c's SysEx ring without
++ * ever waiting on it, and the main loop's poll. The firmware's name goes out as the sound's name. With nobody asking it
++ * does nothing. USB only.
++ *
++ * Big Knobs (host -> FM-1): F0 7D 'F' 'S' 04 e n F7 turns encoder e (0 SELECT, 1 ALGORITHM, 2..5 KNOB 1..4, 6 PRESETS)
++ *   n clicks (7-bit signed: 1..63 clockwise, 127..65 = -1..-63), as if turned by hand;
++ *   F0 7D 'F' 'S' 06 lo hi F7 sets MASTER (0..1023, lo + hi * 128) until the real knob moves.
++ * Remote panel (host -> FM-1): F0 7D 'F' 'S' 07 id down F7 presses (down 1) or lets go (0) button or key id (0..13 the
++ *   buttons, 14..40 the keys F3..G5: FM1_KEYMAP's ids), as a finger would: into the scan before its debounce, so holds
++ *   and combinations work. Everything held is let go when the app stops asking.
++ * Key Lights (FM-1 -> host): F0 7D 'F' 'S' 05 k0 k1 k2 k3 b0 b1 [g0 g1 g2 g3 h0 h1] F7, while an app asks: the lit
++ *   LEDs, keys (bit k = key k, F3 .. G5, 7 bits a byte, k0 first) and buttons (bit i = button id i, 0..13); then, where
++ *   the firmware has them (FM1BS_GLOW), the softer glows the same way (dim, breathing, mid-level LEDs that aren't fully
++ *   lit). When they change, at most every 20 ms, and once a second.
++ */
++#ifndef FM1BS_SOUND
++#define FM1BS_SOUND FM1BS_NAME                   /* a firmware with no sound name for us: its own name */
++#endif
++#ifndef FM1BS_BUFFER
++#define FM1BS_BUFFER 6144u
++#endif
++#define SM_BUFFER FM1BS_BUFFER
++#include "screen_mirror.c"
++
++static uint16_t fm1bs_row[240];                 /* one row, back in RGB565 order (the LCD's buffers are byte-swapped) */
++static uint8_t fm1bs_lost;                      /* rows dropped: the whole screen again when there's room */
++static uint32_t fm1bs_full_at;                  /* the last whole-screen redraw asked for (at most twice a second) */
++
++/* One SysEx message into usb.c's ring, or -2 (busy) when it has no room for all of it: never waits */
++static int fm1bs_wire_send(const uint8_t *m, unsigned n)
++{
++    if (!usb.config)
++        return -1;
++    if (SXQ - (so_w - so_r) < (n + 2u) / 3u + 1u)
++        return -2;
++    return ota_wire_send(m, n) ? -1 : 0;
++}
++
++/* lcd.c: a rectangle about to go to the LCD; px (byte-swapped, stride pixels a row) or, for a fill, NULL and the
++ * colour c */
++#ifndef FM1BS_RECT_MS
++#define FM1BS_RECT_MS 400u   /* longest a single rectangle may hold the screen (a firmware drawing big areas at once: more) */
++#endif
++/* Skip a row piece the viewer already has: S1Vave redraws about five screens a second while it plays, but under 2% of
++ * those pixels change. Each screen row remembers 4 pieces sent (x, width, checksum); a piece with the same x and width
++ * and the same checksum is skipped; a piece sent invalidates the others it overlaps on its row, so the viewer is never
++ * left with an old picture; a full redraw (new viewer, rows dropped) forgets them all. 240 x 4 x 8 bytes = 7.5 KB. */
++#ifndef FM1BS_SKIP
++#define FM1BS_SKIP 1
++#endif
++#if FM1BS_SKIP
++#define FM1BS_SLOTS 4u
++static struct { uint8_t x, w, on, rr; uint32_t sum; } fm1bs_seen[240][FM1BS_SLOTS];
++static void fm1bs_forget(void)
++{
++    uint32_t y, i;
++    for (y = 0; y < 240u; y++)
++        for (i = 0; i < FM1BS_SLOTS; i++)
++            fm1bs_seen[y][i].on = 0;
++}
++static uint32_t fm1bs_sum(const uint16_t *p, uint32_t n)
++{
++    uint32_t h = 2166136261u, i;
++    for (i = 0; i < n; i++)
++        h = (h ^ p[i]) * 16777619u;
++    return h;
++}
++#endif
++
++static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c)
++{
++    uint32_t r, i, start = fm1_ms;
++    if (!sm_on() || fm1bs_lost || x >= 240u || y >= 240u)
++        return;
++    if (x + w > 240u)
++        w = 240u - x;
++    if (y + h > 240u)
++        h = 240u - y;
++    for (r = 0; r < h; r++) {
++        uint32_t t0 = fm1_ms;
++        if (fm1_ms - start > FM1BS_RECT_MS) {          /* the host isn't keeping up: never hold the screen longer */
++            fm1bs_lost = 1;
++            return;
++        }
++        for (i = 0; i < w; i++)
++            fm1bs_row[i] = px ? (uint16_t)((px[r * stride + i] >> 8) | (px[r * stride + i] << 8)) : c;
++#if FM1BS_SKIP
++        {
++            uint32_t sum = fm1bs_sum(fm1bs_row, w), k, hit = FM1BS_SLOTS;
++            for (k = 0; k < FM1BS_SLOTS; k++)
++                if (fm1bs_seen[y + r][k].on && fm1bs_seen[y + r][k].x == x && fm1bs_seen[y + r][k].w == w)
++                    hit = k;
++            if (hit < FM1BS_SLOTS && fm1bs_seen[y + r][hit].sum == sum)
++                continue;                               /* the viewer has this piece already */
++            while (!sm_rows(fm1bs_row, x, y + r, w, 1)) {
++                sm_poll(fm1_ms, fm1bs_wire_send);
++                if (fm1_ms - t0 > 60u) {
++                    fm1bs_lost = 1;
++                    return;
++                }
++            }
++            for (k = 0; k < FM1BS_SLOTS; k++)           /* the pieces it covered (part of) are no longer what's shown */
++                if (k != hit && fm1bs_seen[y + r][k].on && fm1bs_seen[y + r][k].x < x + w && x < (uint32_t)fm1bs_seen[y + r][k].x + fm1bs_seen[y + r][k].w)
++                    fm1bs_seen[y + r][k].on = 0;
++            if (hit == FM1BS_SLOTS) {
++                for (k = 0; k < FM1BS_SLOTS && fm1bs_seen[y + r][k].on; k++)
++                    ;
++                if (k == FM1BS_SLOTS) {
++                    k = fm1bs_seen[y + r][0].rr;
++                    fm1bs_seen[y + r][0].rr = (uint8_t)((k + 1u) % FM1BS_SLOTS);
++                }
++                hit = k;
++            }
++            fm1bs_seen[y + r][hit].x = (uint8_t)x;
++            fm1bs_seen[y + r][hit].w = (uint8_t)w;
++            fm1bs_seen[y + r][hit].sum = sum;
++            fm1bs_seen[y + r][hit].on = 1;
++        }
++#else
++        while (!sm_rows(fm1bs_row, x, y + r, w, 1)) {   /* full: send some, briefly; else the whole screen later */
++            sm_poll(fm1_ms, fm1bs_wire_send);
++            if (fm1_ms - t0 > 60u) {
++                fm1bs_lost = 1;
++                return;
++            }
++        }
++#endif
++    }
++}
++
++#define FM1BS_SEND fm1bs_wire_send
++#define FM1BS_LISTENING sm_name_live
++#include "fm1bs_panel.c"                         /* Big Knobs, Key Lights, the remote presses */
++
++int fm1bs_sysex(const uint8_t *m, unsigned n)
++{
++    if (fm1bs_panel_sysex(m, n))
++        return 1;
++    return sm_sysex(m, n);
++}
++
++/* main loop: send what's queued; a new viewer (or rows dropped) gets the whole screen redrawn */
++static void fm1bs_service(void)
++{
++    static uint32_t named_at;
++    sm_poll(fm1_ms, fm1bs_wire_send);
++    if (fm1_ms - named_at >= 100u) {
++        named_at = fm1_ms;
++#ifndef FM1BS_NO_NAME
++        sm_name(FM1BS_SOUND, fm1_ms, fm1bs_wire_send);   /* the sound playing (or the firmware's name) */
++#endif
++    }
++    fm1bs_panel_service();
++    if (sm_take_full_request() || (fm1bs_lost && sm_on() && fm1_ms - fm1bs_full_at >= 500u)) {
++        fm1bs_lost = 0;
++        fm1bs_full_at = fm1_ms;
++#if FM1BS_SKIP
++        fm1bs_forget();                          /* (the whole screen goes out again) */
++#endif
++        fm1bs_redraw();
++    }
++}
+diff --git a/firmware/src/screen_mirror.c b/firmware/src/screen_mirror.c
+new file mode 100644
+index 0000000..c511b99
+--- /dev/null
++++ b/firmware/src/screen_mirror.c
+@@ -0,0 +1,137 @@
++/* SPDX-License-Identifier: MIT
++ * Copyright (c) 2026 Patrick F. Kellogg
++ *
++ * FM-1 screen mirror, firmware-neutral version of the "Screen mirror" section
++ * in app/screen.c of the screen-out branch. Messages (see README.md):
++ *   in:  F0 7D 'F' 'S' 00 F7  (01: and send the whole screen again; 02: only the sound's name, no screen)
++ *   out: F0 7D 'F' 'S' 01 row_lo row_hi col_lo col_hi {count c0-6 c7-13 c14-15}... F7
++ *        F0 7D 'F' 'S' 02 name... F7  (the sound playing, in ASCII: sm_name; after each hello and when it changes)
++ * Each message is at most SM_MESSAGE bytes, so it shares a small USB queue with notes.
++ */
++#include "screen_mirror.h"
++
++#ifndef SM_BUFFER
++#define SM_BUFFER 16384u /* queued messages, each with a length byte in front */
++#endif
++#define SM_MESSAGE 70u
++#define SM_TIMEOUT 3000u
++
++/* (sm_ prefixed: a firmware built as one compilation unit, like ChoralRoot, may have its own "buffer", "length"...) */
++#ifndef SM_SECTION
++#define SM_SECTION /* a firmware short of RAM can place the buffer elsewhere (its .pool: Melodee's, as its first Big Screen) */
++#endif
++static uint8_t sm_buffer[SM_BUFFER] SM_SECTION;
++static unsigned sm_length, sm_sent, sm_live, sm_hello, sm_full;
++static uint32_t sm_heard;
++static unsigned sm_name_hello, sm_name_live, sm_name_due;
++static uint32_t sm_name_heard;
++static char sm_name_last[48];
++
++int sm_sysex(const uint8_t *m, unsigned n)
++{
++    if (n != 6 || m[0] != 0xf0 || m[1] != 0x7d || m[2] != 'F' || m[3] != 'S' || m[5] != 0xf7)
++        return 0;
++    sm_name_hello = 1;                 /* every hello also asks for the sound's name */
++    if (m[4] != 2)
++        sm_hello = 1u + (m[4] == 1);
++    return 1;
++}
++
++int sm_on(void) { return sm_live || sm_hello; }
++
++int sm_take_full_request(void)
++{
++    unsigned f = sm_full;
++    sm_full = 0;
++    return (int)f;
++}
++
++int sm_rows(const uint16_t *px, unsigned left, unsigned top, unsigned width, unsigned rows)
++{
++    unsigned before = sm_length;
++    for (unsigned row = 0; row < rows; ++row, px += width)
++        for (unsigned i = 0; i < width;) {
++            if (sm_length + 1u + SM_MESSAGE > SM_BUFFER) { /* room for a whole message, or wait */
++                if (!before) return 1; /* bigger than the whole buffer: sent as far as it fits */
++                sm_length = before;
++                return 0;
++            }
++            uint8_t *out = sm_buffer + sm_length;
++            unsigned y = top + row, x = left + i, k = 10;
++            out[1] = 0xf0; out[2] = 0x7d; out[3] = 'F'; out[4] = 'S'; out[5] = 1;
++            out[6] = (uint8_t)(y & 127u); out[7] = (uint8_t)(y >> 7);
++            out[8] = (uint8_t)(x & 127u); out[9] = (uint8_t)(x >> 7);
++            for (; i < width && k + 5u <= SM_MESSAGE; k += 4) {
++                unsigned run = 1, c = px[i];
++                while (i + run < width && run < 127 && px[i + run] == c) ++run;
++                out[k] = (uint8_t)run;
++                out[k + 1] = (uint8_t)(c & 127u);
++                out[k + 2] = (uint8_t)((c >> 7) & 127u);
++                out[k + 3] = (uint8_t)(c >> 14);
++                i += run;
++            }
++            out[k] = 0xf7;
++            out[0] = (uint8_t)k;
++            sm_length += 1u + k;
++        }
++    return 1;
++}
++
++void sm_poll(uint32_t now, sm_send_fn send)
++{
++    if (sm_hello) {
++        sm_heard = now;
++        if (!sm_live || sm_hello > 1) sm_full = 1;
++        sm_hello = 0;
++        sm_live = 1;
++    }
++    if (now - sm_heard >= SM_TIMEOUT) sm_live = 0;
++    while (sm_live && sm_sent < sm_length) {
++        int r = send(sm_buffer + sm_sent + 1, sm_buffer[sm_sent]);
++        if (r == -2) break; /* busy: the rest next time */
++        if (r) sm_live = 0;
++        sm_sent += 1u + sm_buffer[sm_sent];
++    }
++    if (!sm_live || sm_sent >= sm_length) {
++        sm_length = sm_sent = 0;
++    } else if (sm_sent) {
++        /* Move what's left to the front, so the room it freed takes new rows now (with a small buffer, waiting for
++         * all of it to go first held the screen up too long). Forward copy: the data only moves down. */
++        unsigned i, n = sm_length - sm_sent;
++        for (i = 0; i < n; i++)
++            sm_buffer[i] = sm_buffer[sm_sent + i];
++        sm_length = n;
++        sm_sent = 0;
++    }
++}
++
++void sm_name(const char *name, uint32_t now, sm_send_fn send)
++{
++    uint8_t m[6 + 48];
++    unsigned i, n = 5, same = 1;
++    if (sm_name_hello) {               /* a hello (of either kind): send the name now, and keep it fresh 3 s */
++        sm_name_hello = 0;
++        sm_name_heard = now;
++        sm_name_live = 1;
++        sm_name_due = 1;
++    }
++    if (now - sm_name_heard >= SM_TIMEOUT) sm_name_live = 0;
++    if (!sm_name_live) return;
++    for (i = 0; i < sizeof sm_name_last - 1u && name[i]; ++i)
++        if (sm_name_last[i] != name[i]) same = 0;
++    if (sm_name_last[i]) same = 0;
++    if (!same) {
++        for (i = 0; i < sizeof sm_name_last - 1u && name[i]; ++i) sm_name_last[i] = name[i];
++        sm_name_last[i] = 0;
++        sm_name_due = 1;
++    }
++    if (!sm_name_due) return;
++    m[0] = 0xf0; m[1] = 0x7d; m[2] = 'F'; m[3] = 'S'; m[4] = 2;
++    for (i = 0; sm_name_last[i]; ++i) {
++        uint8_t c = (uint8_t)sm_name_last[i];
++        m[n++] = c < 0x20 || c > 0x7e ? (uint8_t)' ' : c;   /* 7-bit only (the header's middle dot: a space) */
++    }
++    m[n++] = 0xf7;
++    i = (unsigned)send(m, n);
++    if ((int)i == 0) sm_name_due = 0;  /* busy (-2) or not sent: again next time */
++}
+diff --git a/firmware/src/screen_mirror.h b/firmware/src/screen_mirror.h
+new file mode 100644
+index 0000000..06d9113
+--- /dev/null
++++ b/firmware/src/screen_mirror.h
+@@ -0,0 +1,41 @@
++/* SPDX-License-Identifier: MIT
++ * Copyright (c) 2026 Patrick F. Kellogg
++ *
++ * FM-1 screen mirror: sends the screen over USB MIDI SysEx to FM-1 Mirror
++ * (github.com/pfkellogg/fm1-mirror) or any app that speaks the same messages.
++ * Firmware-neutral: it needs only the rows you send to the LCD, a millisecond
++ * clock and a way to send one SysEx message. See README.md.
++ */
++#ifndef SCREEN_MIRROR_H
++#define SCREEN_MIRROR_H
++#include <stdint.h>
++
++/* Sends one complete SysEx message (F0 ... F7). Return 0 when sent, -2 when
++ * the output is busy (try the same message again later), anything else to
++ * stop mirroring. */
++typedef int (*sm_send_fn)(const uint8_t *message, unsigned length);
++
++/* Call for every incoming SysEx message; returns 1 if it was a mirror hello
++ * (F0 7D 'F' 'S' 00/01/02 F7; 02 asks only for the sound's name), which the caller can then ignore. */
++int sm_sysex(const uint8_t *m, unsigned n);
++
++/* 1 while an app is asking: only then is sm_rows worth calling. */
++int sm_on(void);
++
++/* 1 once when the app wants the whole screen (a new viewer): repaint everything. */
++int sm_take_full_request(void);
++
++/* Queue `rows` rows of RGB565 pixels, `width` wide, whose top-left is (left, top).
++ * Returns 0 when the buffer has no room yet: call again with the same rows after
++ * sm_poll has sent some (or skip, and repaint those rows later). */
++int sm_rows(const uint16_t *pixels, unsigned left, unsigned top, unsigned width, unsigned rows);
++
++/* Call often (e.g. every main-loop pass) with the time in milliseconds: sends what's
++ * queued, and stops mirroring 3 s after the last hello. */
++void sm_poll(uint32_t now_ms, sm_send_fn send);
++
++/* Call often with the sound playing now ("T1 FM6 ICE BELL", ASCII, up to 47 characters): while an app asks (any
++ * hello in the last 3 s), sends it as F0 7D 'F' 'S' 02 name... F7 after each hello and whenever it changes. */
++void sm_name(const char *name, uint32_t now_ms, sm_send_fn send);
++
++#endif
