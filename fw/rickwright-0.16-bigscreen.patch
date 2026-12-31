@@ -128,10 +128,10 @@ index 3c32c72..1ba885d 100644
  #if BOARD_SMK37
  /* SMK-37 Pro ST7789V 240x240: the stock v016 table with a SWRESET in
 diff --git a/firmware/src/platform.c b/firmware/src/platform.c
-index 5ad7d36..cca7198 100644
+index 5ad7d36..41ecfdd 100644
 --- a/firmware/src/platform.c
 +++ b/firmware/src/platform.c
-@@ -20,6 +20,27 @@
+@@ -20,6 +20,28 @@
   */
  /* the panel by name: buttons (fm1_in.buttons, fm1_input_edges, fm1_led_key: bit / id), the encoders
   * (fm1_enc_take); the 27 note keys are fm1_in.notes bit 0 (F3) .. 26 (G5), LED id 14 + key */
@@ -145,6 +145,7 @@ index 5ad7d36..cca7198 100644
 +#define SXQ 512u
 +#endif
 +#define FM1BS_MASTER 1
++void fm1bs_redraw_hook(void);   /* in the firmware's own screen file */
 +#define FM1BS_GLOW(c) (fm1_led_dim[c])
 +#include <stdint.h>
 +#define FM1BS_HELD 1
@@ -159,7 +160,7 @@ index 5ad7d36..cca7198 100644
  #ifndef BOARD_SMK37
  #define BOARD_SMK37 0                           /* 1: the M-Vave SMK-37 (tools/build.py BOARD=smk37; hal/fm1_cc.h) */
  #endif
-@@ -71,6 +92,23 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
+@@ -71,6 +93,23 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
  #include "fm1_audio.h"
  #if !BOARD_SMK37
  #include "fm1_adc.h"                            /* (SMK: smk_input.h stands in, MASTER = K1) */
@@ -183,7 +184,16 @@ index 5ad7d36..cca7198 100644
  #endif
  #include "bootguard.h"
  
-@@ -494,6 +532,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S)
+@@ -95,7 +134,7 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
+ #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
+ #include "libc.c"
+ #include "lcd.c"
+-#define CV_MAX (240u * 120u)                    /* the biggest strip drawn at once (OberVave: the knob page) */
++#define CV_MAX (240u * 134u)                    /* the biggest strip drawn at once (OberVave: the knob page) */
+ #include "gfx.c"
+ 
+ #define FS 44100u                               /* the sample rate */
+@@ -494,6 +533,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S)
  extern void isr_alnk0(void);
  
  /* ---- the main loop's duties: watchdog, USB, the installer's update request, the MASTER knob */
@@ -193,7 +203,7 @@ index 5ad7d36..cca7198 100644
  static void platform_poll(void)
  {
      static int32_t knob_avg = 512 * 16;
-@@ -501,6 +542,9 @@ static void platform_poll(void)
+@@ -501,6 +543,9 @@ static void platform_poll(void)
      fm1_wdt_feed();
      usb_retry(fm1_ms);
      ota_service();
@@ -203,12 +213,12 @@ index 5ad7d36..cca7198 100644
      if (usb.ota_req) {
          usb.ota_req = 0;
          if (flash_ok)
-@@ -600,3 +644,6 @@ void fm1_cstart(void)
+@@ -600,3 +645,6 @@ void fm1_cstart(void)
          platform_poll();
  }
  #endif
 +#if FM1_BIG_SCREEN
-+static void fm1bs_redraw(void) { (void)0; }   /* FM-1 Big Screen: a new viewer gets the whole screen */
++static void fm1bs_redraw(void) { fm1bs_redraw_hook(); }   /* FM-1 Big Screen: a new viewer gets the whole screen */
 +#endif
 diff --git a/firmware/src/recovery.c b/firmware/src/recovery.c
 index 8f7d068..ab6deaa 100644
@@ -224,6 +234,17 @@ index 8f7d068..ab6deaa 100644
      if (usb.ota_req) {
          usb.ota_req = 0;
          if (flash_ok) ota_session();         /* same validated updater as normal mode */
+diff --git a/firmware/src/rickwright.c b/firmware/src/rickwright.c
+index da105da..a237e79 100644
+--- a/firmware/src/rickwright.c
++++ b/firmware/src/rickwright.c
+@@ -434,3 +434,6 @@ static void app_main(void)
+ #endif   /* (0.11: an armed FREE loop stands, and will want its spare) */
+     }
+ }
++
++void fm1bs_redraw_hook(void);
++void fm1bs_redraw_hook(void) { ui_fresh = 1, sc_last = 0; }   /* FM-1 Big Screen: the whole screen again for a new viewer */
 diff --git a/firmware/src/usb.c b/firmware/src/usb.c
 index d57767a..9d49bc4 100644
 --- a/firmware/src/usb.c
@@ -261,10 +282,10 @@ index d57767a..9d49bc4 100644
                   usb.sysex[4] == 0x7F)
 diff --git a/firmware/src/fm1bs_mirror.c b/firmware/src/fm1bs_mirror.c
 new file mode 100644
-index 0000000..50983b1
+index 0000000..28af461
 --- /dev/null
 +++ b/firmware/src/fm1bs_mirror.c
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,172 @@
 +/* SPDX-License-Identifier: MIT
 + * Copyright (c) 2026 Patrick F. Kellogg
 + *
@@ -314,6 +335,32 @@ index 0000000..50983b1
 +#ifndef FM1BS_RECT_MS
 +#define FM1BS_RECT_MS 400u   /* longest a single rectangle may hold the screen (a firmware drawing big areas at once: more) */
 +#endif
++/* Skip a row piece the viewer already has: S1Vave redraws about five screens a second while it plays, but under 2% of
++ * those pixels change. Each screen row remembers 4 pieces sent (x, width, checksum); a piece with the same x and width
++ * and the same checksum is skipped; a piece sent invalidates the others it overlaps on its row, so the viewer is never
++ * left with an old picture; a full redraw (new viewer, rows dropped) forgets them all. 240 x 4 x 8 bytes = 7.5 KB. */
++#ifndef FM1BS_SKIP
++#define FM1BS_SKIP 1
++#endif
++#if FM1BS_SKIP
++#define FM1BS_SLOTS 4u
++static struct { uint8_t x, w, on, rr; uint32_t sum; } fm1bs_seen[240][FM1BS_SLOTS];
++static void fm1bs_forget(void)
++{
++    uint32_t y, i;
++    for (y = 0; y < 240u; y++)
++        for (i = 0; i < FM1BS_SLOTS; i++)
++            fm1bs_seen[y][i].on = 0;
++}
++static uint32_t fm1bs_sum(const uint16_t *p, uint32_t n)
++{
++    uint32_t h = 2166136261u, i;
++    for (i = 0; i < n; i++)
++        h = (h ^ p[i]) * 16777619u;
++    return h;
++}
++#endif
++
 +static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c)
 +{
 +    uint32_t r, i, start = fm1_ms;
@@ -331,6 +378,39 @@ index 0000000..50983b1
 +        }
 +        for (i = 0; i < w; i++)
 +            fm1bs_row[i] = px ? (uint16_t)((px[r * stride + i] >> 8) | (px[r * stride + i] << 8)) : c;
++#if FM1BS_SKIP
++        {
++            uint32_t sum = fm1bs_sum(fm1bs_row, w), k, hit = FM1BS_SLOTS;
++            for (k = 0; k < FM1BS_SLOTS; k++)
++                if (fm1bs_seen[y + r][k].on && fm1bs_seen[y + r][k].x == x && fm1bs_seen[y + r][k].w == w)
++                    hit = k;
++            if (hit < FM1BS_SLOTS && fm1bs_seen[y + r][hit].sum == sum)
++                continue;                               /* the viewer has this piece already */
++            while (!sm_rows(fm1bs_row, x, y + r, w, 1)) {
++                sm_poll(fm1_ms, fm1bs_wire_send);
++                if (fm1_ms - t0 > 60u) {
++                    fm1bs_lost = 1;
++                    return;
++                }
++            }
++            for (k = 0; k < FM1BS_SLOTS; k++)           /* the pieces it covered (part of) are no longer what's shown */
++                if (k != hit && fm1bs_seen[y + r][k].on && fm1bs_seen[y + r][k].x < x + w && x < (uint32_t)fm1bs_seen[y + r][k].x + fm1bs_seen[y + r][k].w)
++                    fm1bs_seen[y + r][k].on = 0;
++            if (hit == FM1BS_SLOTS) {
++                for (k = 0; k < FM1BS_SLOTS && fm1bs_seen[y + r][k].on; k++)
++                    ;
++                if (k == FM1BS_SLOTS) {
++                    k = fm1bs_seen[y + r][0].rr;
++                    fm1bs_seen[y + r][0].rr = (uint8_t)((k + 1u) % FM1BS_SLOTS);
++                }
++                hit = k;
++            }
++            fm1bs_seen[y + r][hit].x = (uint8_t)x;
++            fm1bs_seen[y + r][hit].w = (uint8_t)w;
++            fm1bs_seen[y + r][hit].sum = sum;
++            fm1bs_seen[y + r][hit].on = 1;
++        }
++#else
 +        while (!sm_rows(fm1bs_row, x, y + r, w, 1)) {   /* full: send some, briefly; else the whole screen later */
 +            sm_poll(fm1_ms, fm1bs_wire_send);
 +            if (fm1_ms - t0 > 60u) {
@@ -338,6 +418,7 @@ index 0000000..50983b1
 +                return;
 +            }
 +        }
++#endif
 +    }
 +}
 +
@@ -364,9 +445,16 @@ index 0000000..50983b1
 +#endif
 +    }
 +    fm1bs_panel_service();
-+    if (sm_take_full_request() || (fm1bs_lost && sm_on() && fm1_ms - fm1bs_full_at >= 500u)) {
++    int fresh = sm_take_full_request();
++    if (fresh || (fm1bs_lost && sm_on() && fm1_ms - fm1bs_full_at >= 120u)) {
 +        fm1bs_lost = 0;
 +        fm1bs_full_at = fm1_ms;
++#if FM1BS_SKIP
++        if (fresh)
++            fm1bs_forget();                      /* a new viewer: the whole screen goes out again */
++        /* (rows dropped: what did go out is still remembered, so the redraw carries on where it stopped; a picture too
++         * big for one go used to start again from its top each time and never reach its last rows) */
++#endif
 +        fm1bs_redraw();
 +    }
 +}
